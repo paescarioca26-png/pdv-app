@@ -81,7 +81,13 @@ def main():
     payload = json.dumps({
         "tag_name": tag,
         "name": f"PDV v{version}",
-        "body": f"Release v{version} do PDV - Ponto de Venda com páginas limpas para construção do zero.",
+        "body": (
+            f"Release v{version} — Pães Carioca PDV\n\n"
+            "- Nova Área Administrativa na barra lateral (Produtos, Categorias, Cupons e Clientes)\n"
+            "- Cadastro de Clientes Master-Detail com filtros avançados (Categoria, Situação, Limite a Prazo e Bairro/Cidade)\n"
+            "- Limite de compras a prazo e ativação/desativação de clientes no cadastro\n"
+            "- Nova página Resumo do Cliente com KPIs, filtros, recebimentos, histórico e exportação CSV"
+        ),
         "draft": False,
         "prerelease": False,
     }).encode("utf-8")

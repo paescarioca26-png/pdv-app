@@ -14,7 +14,13 @@ a = Analysis(
     pathex=["."],
     binaries=[],
     datas=app_datas,
-    hiddenimports=collect_submodules("customtkinter") + ["fonts", "components.ui", "components.sidebar", "pages.caixa"],
+    hiddenimports=(
+        collect_submodules("customtkinter")
+        + collect_submodules("pages")
+        + collect_submodules("components")
+        + collect_submodules("data")
+        + ["fonts", "database", "updater", "PIL._tkinter_finder"]
+    ),
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

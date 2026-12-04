@@ -3,8 +3,8 @@
 ;  Script de instalação — Inno Setup
 ; ============================================================
 
-#define AppName    "PDV - Caixa"
-#define AppVersion "1.0.20"
+#define AppName    "PDV - Caixa Pães Carioca"
+#define AppVersion "1.0.22"
 #define AppPublisher "PaoCariocaPdv"
 #define AppExeName "PDV.exe"
 #define AppURL "https://github.com/PaoCariocaPdv/pdv-app"

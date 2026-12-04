@@ -4,8 +4,8 @@ Configurações globais do aplicativo — Sistema de Cores e Tipografia Padroniz
 """
 
 # Informações do App
-APP_NAME = "PDV - Caixa"
-APP_VERSION = "1.0.20"
+APP_NAME = "PDV - Caixa Pães Carioca"
+APP_VERSION = "1.0.22"
 
 # GitHub — usado pelo auto-updater
 GITHUB_USER = "PaoCariocaPdv"
@@ -22,15 +22,16 @@ APP_MIN_HEIGHT = 600
 # ==============================================================================
 COLORS = {
     # ── Marca ─────────────────────────────────────────────────────────────
-    "primary": "#1D4ED8",               # Primária (botões, preços, seleção)
-    "primary_hover": "#1E40AF",         # Primária no hover/pressionado
-    "selected_bg": "#EAF0FF",           # Fundo de item selecionado
-    "sidebar_bg": "#FFFFFF",            # Menu lateral estilo Caixa Bolo (fundo branco)
+    "primary": "#0B1B33",               # Primária oficial (Azul Marinho Pães Carioca)
+    "primary_hover": "#162B4E",         # Primária no hover/pressionado
+    "selected_bg": "#EAEFF8",           # Fundo de item selecionado
+    "sidebar_bg": "#FFFFFF",            # Menu lateral (fundo branco)
     "sidebar_border": "#E2E8F0",        # Borda sutil do menu lateral
     "sidebar_text": "#64748B",          # Texto/ícones do menu lateral
-    "sidebar_hover": "#EFF6FF",         # Hover suave em azul claro
-    "sidebar_active": "#1D4ED8",        # Item ativo em azul primário
-    "total_bg": "#0B1B33",              # Fundo escuro do card de total
+    "sidebar_hover": "#F0F4F8",         # Hover suave em tom neutro/azulado claro
+    "sidebar_active": "#0B1B33",        # Item ativo no azul escuro do cabeçalho
+    "sidebar_active_hover": "#162B4E",  # Hover do item ativo
+    "total_bg": "#0B1B33",              # Fundo escuro do card de total e cabeçalho
     "highlight": "#D97706",             # Destaque (detalhes e promoções)
 
     # ── Base ──────────────────────────────────────────────────────────────
@@ -66,8 +67,8 @@ COLORS = {
     "bg_secondary": "#FFFFFF",          # Mapeia para fundo de cards
     "bg_sidebar": "#0B1B33",            # Menu lateral
     "sidebar_text_hover": "#FFFFFF",
-    "accent": "#1D4ED8",
-    "accent_hover": "#1E40AF",
+    "accent": "#0B1B33",
+    "accent_hover": "#162B4E",
     "success": "#0E7A4F",
     "danger": "#C62828",
     "warning": "#8A4B08",
@@ -89,3 +90,12 @@ FIREBASE_CONFIG = {
     "credential_path": "firebase_credentials.json",
     "database_url": "",
 }
+
+
+def get_data_dir() -> str:
+    """Diretório persistente de dados (ao lado do PDV.exe quando compilado)."""
+    import os
+    import sys
+    if getattr(sys, "frozen", False):
+        return os.path.join(os.path.dirname(sys.executable), "data")
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")

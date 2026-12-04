@@ -20,6 +20,15 @@ installer/
 # Credenciais (NUNCA suba isso!)
 firebase_credentials.json
 *.json.bak
+data/*.json
+
+# Temporarios e capturas de teste
+scratch/
+scratch_dash.ps
+test_*.png
+balcao_final.png
+content_crop.png
+crop_title_exact.png
 
 # Sistema
 .DS_Store

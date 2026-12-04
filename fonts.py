@@ -38,8 +38,8 @@ def init_fonts():
                 except Exception as e:
                     print(f"[Fonts] Erro ao carregar {filename}: {e}")
 
-    FAMILY_TITLE = "Plus Jakarta Sans"
-    FAMILY_BODY = "Inter"
+    FAMILY_TITLE = "Montserrat"
+    FAMILY_BODY = "Montserrat"
     _fonts_loaded = True
 
 
