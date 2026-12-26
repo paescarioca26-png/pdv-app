@@ -19,7 +19,15 @@ DEFAULT_EMPRESA = {
     "whatsapp": "(21) 99999-9999",
     "instagram": "@paescarioca",
     "indique_texto": "Indique um amigo e ganhe desconto em produtos. Fale com Gabriel.",
+    "cep": "",
+    "logradouro": "",
+    "numero": "",
+    "complemento_end": "",
+    "bairro": "",
+    "cidade": "Rio de Janeiro",
+    "uf": "RJ",
 }
+_EMPRESA_OPTIONAL_KEYS = {"cep", "logradouro", "numero", "complemento_end", "bairro", "cidade", "uf"}
 DEFAULT_COMPLEMENTO = {
     "frequente_dias_min_semana": 3,
     "dias_uteis_semana": [0, 1, 2, 3, 4, 5],  # 0=Seg .. 5=Sáb, 6=Dom
@@ -191,8 +199,15 @@ def _normalize_empresa(raw: dict | None) -> dict:
     src = raw if isinstance(raw, dict) else {}
     out = dict(DEFAULT_EMPRESA)
     for k, default_v in DEFAULT_EMPRESA.items():
-        val = " ".join(str(src.get(k) or "").split())
-        out[k] = val if val else default_v
+        if k in _EMPRESA_OPTIONAL_KEYS:
+            if k in src:
+                val = " ".join(str(src.get(k) or "").split())
+                out[k] = val.upper() if k == "uf" else val
+            else:
+                out[k] = default_v
+        else:
+            val = " ".join(str(src.get(k) or "").split())
+            out[k] = val if val else default_v
     return out
 
 

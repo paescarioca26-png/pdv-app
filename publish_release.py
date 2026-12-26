@@ -87,8 +87,8 @@ def main():
         "name": f"PDV v{version}",
         "body": (
             f"Release v{version} — Pães Carioca PDV\n\n"
-            "- Novo visual da aba Banco & Sincronização em Configurações com cards arredondados, 4 KPIs (Registros locais, Última sincronização, Fila offline e Estado da nuvem) e pílula de status\n"
-            "- Painel Dispositivos Conectados ao App integrado em Banco & Sincronização com status em nuvem, versão instalada, usuário, PDV e atualização em tempo real"
+            "- Novo visual unificado em todas as 6 abas de Configurações (Sessão, Dados da Empresa com endereço interno e pré-visualização térmica ao vivo, Complemento, Banco & Sincronização, Touch Screen e Favoritos Tela Inicial)\n"
+            "- Reajuste instantâneo de tela em Configurações no padrão leve da Home + rolagem invisível e badges anti-aliased na lista de Dispositivos Conectados"
         ),
         "draft": False,
         "prerelease": False,
