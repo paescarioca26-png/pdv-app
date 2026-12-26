@@ -12,24 +12,75 @@ import subprocess
 import tempfile
 import urllib.request
 import urllib.error
+import ssl
 from config import APP_VERSION, GITHUB_USER, GITHUB_REPO
+
+_LAST_UPDATE_ERROR = ""
+
+
+def get_last_update_error() -> str:
+    """Retorna a última falha de rede/SSL ao consultar atualização, ou '' se ok."""
+    return _LAST_UPDATE_ERROR
+
+
+def _urlopen_with_ssl_fallback(req: urllib.request.Request, timeout: int = 15):
+    """Abre URL HTTPS tentando store padrão do Windows e fallback com certifi."""
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.URLError as e:
+        if isinstance(getattr(e, "reason", None), ssl.SSLError) or "CERTIFICATE" in str(e).upper():
+            try:
+                import certifi
+                ctx = ssl.create_default_context(cafile=certifi.where())
+                return urllib.request.urlopen(req, timeout=timeout, context=ctx)
+            except Exception:
+                pass
+        raise
 
 
 def _get_latest_release() -> dict | None:
-    """Consulta a API do GitHub para obter a última release."""
-    url = f"https://api.github.com/repos/{GITHUB_USER}/{GITHUB_REPO}/releases/latest"
+    """Consulta a API do GitHub e, em caso de bloqueio/rate-limit, usa fallback via redirect web."""
+    global _LAST_UPDATE_ERROR
+    _LAST_UPDATE_ERROR = ""
+
+    api_url = f"https://api.github.com/repos/{GITHUB_USER}/{GITHUB_REPO}/releases/latest"
+    api_err = ""
     try:
         req = urllib.request.Request(
-            url,
+            api_url,
             headers={
                 "User-Agent": "PDV-Updater",
                 "Accept": "application/vnd.github+json",
             },
         )
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with _urlopen_with_ssl_fallback(req, timeout=15) as resp:
             return json.loads(resp.read().decode("utf-8"))
-    except Exception:
-        return None
+    except Exception as e:
+        api_err = str(e)
+
+    # Fallback sem limite de API: https://github.com/<user>/<repo>/releases/latest redireciona para .../tag/vX.Y.Z
+    web_url = f"https://github.com/{GITHUB_USER}/{GITHUB_REPO}/releases/latest"
+    try:
+        req_w = urllib.request.Request(web_url, headers={"User-Agent": "PDV-Updater"})
+        with _urlopen_with_ssl_fallback(req_w, timeout=15) as resp:
+            final_url = str(resp.geturl() or "")
+        m = re.search(r"/releases/tag/v?([^/?#]+)", final_url)
+        if m:
+            tag_ver = m.group(1).strip()
+            tag_full = f"v{tag_ver.lstrip('v')}"
+            setup_name = f"PDV_Setup_v{tag_ver.lstrip('v')}.exe"
+            dl_url = f"https://github.com/{GITHUB_USER}/{GITHUB_REPO}/releases/download/{tag_full}/{setup_name}"
+            return {
+                "tag_name": tag_full,
+                "body": "",
+                "assets": [
+                    {"name": setup_name, "browser_download_url": dl_url},
+                ],
+            }
+        _LAST_UPDATE_ERROR = api_err or "Resposta inesperada ao verificar release no GitHub."
+    except Exception as e2:
+        _LAST_UPDATE_ERROR = f"{api_err} | {e2}" if api_err else str(e2)
+    return None
 
 
 def _version_tuple(v: str):
@@ -70,7 +121,7 @@ def check_for_update() -> dict | None:
                             "download_url": asset["browser_download_url"],
                             "notes": release.get("body", ""),
                         }
-            # Fallback / modo --onefile: procura PDV.exe
+            # Fallback / modo --onefile: procura PDV.exe ou instalador setup
             for asset in assets:
                 if asset["name"].lower() == "pdv.exe":
                     return {
@@ -79,14 +130,23 @@ def check_for_update() -> dict | None:
                         "notes": release.get("body", ""),
                     }
             for asset in assets:
-                if asset["name"].lower().endswith(".exe") and not asset["name"].lower().startswith("pdv_setup"):
+                nm = asset["name"].lower()
+                if nm.endswith(".exe") and nm.startswith("pdv_setup"):
                     return {
                         "version": latest_version,
                         "download_url": asset["browser_download_url"],
                         "notes": release.get("body", ""),
                     }
-    except Exception:
-        pass
+            for asset in assets:
+                if asset["name"].lower().endswith(".exe"):
+                    return {
+                        "version": latest_version,
+                        "download_url": asset["browser_download_url"],
+                        "notes": release.get("body", ""),
+                    }
+    except Exception as e:
+        global _LAST_UPDATE_ERROR
+        _LAST_UPDATE_ERROR = str(e)
 
     return None
 
@@ -107,7 +167,7 @@ def download_and_install(download_url: str, on_progress=None):
         new_exe_path = os.path.join(tmp_dir, target_name)
 
         req = urllib.request.Request(download_url, headers={"User-Agent": "PDV-Updater"})
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        with _urlopen_with_ssl_fallback(req, timeout=120) as resp:
             total_size = int(resp.headers.get("Content-Length") or 0)
             downloaded = 0
             last_pct = -1
@@ -130,6 +190,7 @@ def download_and_install(download_url: str, on_progress=None):
         app_dir = os.path.dirname(current_exe)
         cur_pid = os.getpid()
         ps1_path = os.path.join(tmp_dir, "update.ps1")
+        log_path = os.path.join(tempfile.gettempdir(), "pdv_last_update.log")
 
         ps_setup_val = "1" if is_setup else "0"
         ps_script = f"""$ErrorActionPreference = 'SilentlyContinue'
@@ -138,7 +199,10 @@ $newPkg = {_ps_quote(new_exe_path)}
 $curExe = {_ps_quote(current_exe)}
 $appDir = {_ps_quote(app_dir)}
 $tmpDir = {_ps_quote(tmp_dir)}
+$logFile = {_ps_quote(log_path)}
 $isSetup = ({ps_setup_val} -eq 1)
+
+"[$(Get-Date -Format 's')] Inicio update oldPid=$oldPid appDir=$appDir isSetup=$isSetup" | Out-File -LiteralPath $logFile -Encoding utf8
 
 for ($i = 0; $i -lt 16; $i++) {{
     if (-not (Get-Process -Id $oldPid -ErrorAction SilentlyContinue)) {{ break }}
@@ -146,11 +210,21 @@ for ($i = 0; $i -lt 16; $i++) {{
 }}
 Stop-Process -Id $oldPid -Force -ErrorAction SilentlyContinue
 Get-Process -Name 'PDV' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 600
+Start-Sleep -Milliseconds 700
 
 if ($isSetup) {{
+    $innoLog = Join-Path $env:TEMP 'pdv_inno_update.log'
     $dirArg = '/DIR="' + $appDir + '"'
-    $proc = Start-Process -FilePath $newPkg -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', $dirArg) -Wait -PassThru
+    $logArg = '/LOG="' + $innoLog + '"'
+    $proc = Start-Process -FilePath $newPkg -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', '/MERGETASKS=!desktopicon,!startmenuicon', $logArg, $dirArg) -Wait -PassThru
+    $rc = if ($proc) {{ $proc.ExitCode }} else {{ -1 }}
+    "[$(Get-Date -Format 's')] VERYSILENT rc=$rc" | Out-File -LiteralPath $logFile -Append -Encoding utf8
+    if ($rc -ne 0) {{
+        Start-Sleep -Milliseconds 1200
+        $proc = Start-Process -FilePath $newPkg -ArgumentList @('/SILENT', '/NORESTART', '/CLOSEAPPLICATIONS', $logArg, $dirArg) -Wait -PassThru
+        $rc2 = if ($proc) {{ $proc.ExitCode }} else {{ -1 }}
+        "[$(Get-Date -Format 's')] SILENT rc=$rc2" | Out-File -LiteralPath $logFile -Append -Encoding utf8
+    }}
 }} else {{
     for ($r = 0; $r -lt 12; $r++) {{
         try {{
@@ -163,7 +237,10 @@ if ($isSetup) {{
 }}
 
 if (Test-Path -LiteralPath $curExe) {{
+    "[$(Get-Date -Format 's')] Relancando $curExe" | Out-File -LiteralPath $logFile -Append -Encoding utf8
     Start-Process -FilePath $curExe -WorkingDirectory $appDir
+}} else {{
+    "[$(Get-Date -Format 's')] ERRO curExe nao encontrado: $curExe" | Out-File -LiteralPath $logFile -Append -Encoding utf8
 }}
 
 Start-Sleep -Seconds 2
@@ -172,8 +249,10 @@ Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
         with open(ps1_path, "w", encoding="utf-8-sig") as f:
             f.write(ps_script)
 
-        DETACHED_PROCESS = 0x00000008
+        # IMPORTANTE: nunca usar DETACHED_PROCESS com powershell.exe no Windows 10/11,
+        # pois PowerShell 5.1 encerra imediatamente com exit code 0 sem executar o script.
         CREATE_NO_WINDOW = 0x08000000
+        CREATE_NEW_PROCESS_GROUP = 0x00000200
         subprocess.Popen(
             [
                 "powershell.exe",
@@ -189,7 +268,7 @@ Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             close_fds=True,
-            creationflags=CREATE_NO_WINDOW | DETACHED_PROCESS,
+            creationflags=CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
         )
         os._exit(0)
 

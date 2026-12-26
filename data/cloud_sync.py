@@ -277,6 +277,11 @@ def sync_now(force_all: bool = False, check_network: bool = True) -> dict:
 
         _write_json_safe(_state_path(), state)
         _update_last_sync_timestamp(ts_now)
+        try:
+            from data.dispositivos_db import register_or_heartbeat
+            register_or_heartbeat(push_cloud=True, fetch_cloud=True)
+        except Exception:
+            pass
         rem_q = len(get_pending_queue())
 
         if failed:
@@ -429,6 +434,11 @@ def sync_bidirectional(check_network: bool = True) -> dict:
         pushed = int(push_res.get("synced") or 0)
     pull_res = pull_from_cloud(check_network=False, only_if_newer=True)
     pulled = int(pull_res.get("restored") or 0)
+    try:
+        from data.dispositivos_db import register_or_heartbeat
+        register_or_heartbeat(push_cloud=True, fetch_cloud=True)
+    except Exception:
+        pass
     return {"ok": bool(pull_res.get("ok")), "pushed": pushed, "pulled": pulled}
 
 

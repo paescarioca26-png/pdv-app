@@ -87,11 +87,10 @@ def main():
         "name": f"PDV v{version}",
         "body": (
             f"Release v{version} — Pães Carioca PDV\n\n"
-            "- Finanças: filtro por período no modal de Pagamento de Despesas, seletor de data para Boleto e Cartão à vista, colunas de Lançamento (data/hora) e Vencimento com detecção automática de Despesa Atrasada\n"
-            "- Central de Notificações no menu lateral com lembretes diários de clientes sem pedido hoje, clientes em atraso e despesas atrasadas\n"
-            "- Resumo do Fechamento de Caixa aprimorado com KPIs do turno e conferência completa por meio de pagamento\n"
-            "- Prazo de atraso por cliente (dias úteis ou corridos), destaque visual de clientes inadimplentes, cálculo semanal de cliente Frequente/Novo e aba Complemento em Configurações\n"
-            "- Central de Suporte Técnico redesenhada e melhorias de estabilidade e desempenho"
+            "- Correção definitiva do atualizador automático no Windows (execução silenciosa e reabertura automática após instalar) + fallback web caso a API do GitHub falhe\n"
+            "- Novo painel Dispositivos Conectados ao App (Configurações → Banco & Sincronização) mostrando cada PC, versão, usuário, PDV e status na nuvem\n"
+            "- Coluna e busca por Dispositivo no Histórico de Login\n"
+            "- Inclui todas as melhorias de Finanças, Notificações, Fechamento de Caixa, Clientes e Suporte"
         ),
         "draft": False,
         "prerelease": False,

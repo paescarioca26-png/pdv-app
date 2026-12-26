@@ -137,6 +137,11 @@ class PDVApp(ctk.CTk):
 
         def _bg():
             try:
+                from data.dispositivos_db import register_or_heartbeat
+                register_or_heartbeat(push_cloud=False)
+            except Exception:
+                pass
+            try:
                 from database import initialize_firebase
                 from data.cloud_sync import start_background_sync, sync_bidirectional
                 initialize_firebase()
@@ -1760,6 +1765,16 @@ class PDVApp(ctk.CTk):
                 record_login_event(usuario, status="Sucesso", origem="Tela de Login", observacao="Login realizado")
             except Exception:
                 pass
+        try:
+            import threading
+            from data.dispositivos_db import register_or_heartbeat, set_active_session_context
+            set_active_session_context(usuario=usuario)
+            threading.Thread(
+                target=lambda u=usuario: register_or_heartbeat(usuario=u, push_cloud=True),
+                daemon=True,
+            ).start()
+        except Exception:
+            pass
         if self.login_page:
             self.login_page.place_forget()
 
@@ -2501,14 +2516,19 @@ class PDVApp(ctk.CTk):
             gaveta_page.set_vendedor(vendedor["nome"])
         self.show_toast("Vendedor selecionado!")
 
-    def _check_for_updates(self):
+    def _check_for_updates(self, retry: bool = True):
         """Verifica atualizações em background sem travar a UI."""
-        from updater import check_update_async
+        from updater import check_update_async, get_last_update_error
 
         def _on_result(update_info):
             if update_info:
                 from components.update_dialog import UpdateDialog
                 self.after(0, lambda: UpdateDialog(self, update_info))
+            elif retry and get_last_update_error():
+                try:
+                    self.after(20000, lambda: self.winfo_exists() and self._check_for_updates(retry=False))
+                except Exception:
+                    pass
         check_update_async(_on_result)
 
 

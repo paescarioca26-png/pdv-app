@@ -5,7 +5,7 @@
 ; ============================================================
 
 #define AppName    "PDV - Caixa Pães Carioca"
-#define AppVersion "1.0.42"
+#define AppVersion "1.0.43"
 #define AppPublisher "paescarioca26-png"
 #define AppExeName "PDV.exe"
 #define AppURL "https://github.com/paescarioca26-png/pdv-app"

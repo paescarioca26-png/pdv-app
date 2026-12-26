@@ -783,17 +783,21 @@ class ConfiguracoesPage(ctk.CTkFrame):
         from config import APP_VERSION
 
         def _manual_update_check(_e=None):
-            from updater import check_update_async
+            from updater import check_update_async, get_last_update_error
             if self._app and hasattr(self._app, "show_toast"):
                 self._app.show_toast("Verificando atualizações...")
 
             def _on_res(info):
+                err_msg = get_last_update_error()
+
                 def _ui():
                     if not self.winfo_exists():
                         return
                     if info:
                         from components.update_dialog import UpdateDialog
                         UpdateDialog(self.winfo_toplevel(), info)
+                    elif err_msg and self._app and hasattr(self._app, "show_toast"):
+                        self._app.show_toast(f"Falha ao verificar atualizações: {err_msg[:90]}", 4500)
                     elif self._app and hasattr(self._app, "show_toast"):
                         self._app.show_toast(f"Aplicativo já está na versão mais recente (v{APP_VERSION}).")
                 self.after(0, _ui)
@@ -1236,6 +1240,7 @@ class ConfiguracoesPage(ctk.CTkFrame):
                     col = "#15803D" if res.get("ok") else ("#B45309" if res.get("offline") else "#DC2626")
                     lbl_feedback.configure(text=res.get("message", ""), fg=col)
                     _refresh_status_labels()
+                    _refresh_devices(fetch_cloud=False)
                     if self._app and hasattr(self._app, "show_toast"):
                         self._app.show_toast(res.get("message", ""))
                 self.after(0, _done)
@@ -1253,6 +1258,7 @@ class ConfiguracoesPage(ctk.CTkFrame):
                     col = "#15803D" if res.get("ok") else "#B45309"
                     lbl_feedback.configure(text=res.get("message", ""), fg=col)
                     _refresh_status_labels()
+                    _refresh_devices(fetch_cloud=False)
                     if self._app and hasattr(self._app, "show_toast"):
                         self._app.show_toast(res.get("message", ""))
                 self.after(0, _done)
@@ -1292,6 +1298,7 @@ class ConfiguracoesPage(ctk.CTkFrame):
                                 fg="#B45309",
                             )
                         _refresh_status_labels()
+                        _refresh_devices(fetch_cloud=bool(db is not None))
                     self.after(0, _done_c)
 
                 threading.Thread(target=_connect_and_sync, daemon=True).start()
@@ -1302,16 +1309,215 @@ class ConfiguracoesPage(ctk.CTkFrame):
         _make_action_btn(btns_row, "BAIXAR DA NUVEM", "#FFFFFF", "#F1F5F9", "#0F172A", _run_pull, border="#CBD5E1")
         _make_action_btn(btns_row, "CONFIGURAR FIREBASE (.JSON)", "#FFFFFF", "#F1F5F9", "#1976D2", _import_cred, border="#CBD5E1")
 
+        # ── Bloco: Dispositivos Conectados ao App ────────────────────────────
+        from data.dispositivos_db import list_devices
+
+        dev_card = tk.Frame(box, bg="#FFFFFF", highlightbackground="#E2DDD3", highlightthickness=1)
+        dev_card.pack(fill="both", expand=True, pady=(0, 10))
+        dev_hdr = tk.Frame(dev_card, bg="#FAF8F4")
+        dev_hdr.pack(fill="x", padx=1, pady=(1, 0))
+        tk.Frame(dev_card, bg="#E2DDD3", height=1).pack(fill="x")
+
+        dev_hdr_in = tk.Frame(dev_hdr, bg="#FAF8F4")
+        dev_hdr_in.pack(fill="x", padx=16, pady=10)
+
+        hdr_left = tk.Frame(dev_hdr_in, bg="#FAF8F4")
+        hdr_left.pack(side="left", fill="x", expand=True)
+        tk.Label(
+            hdr_left,
+            text="Dispositivos Conectados ao App",
+            font=_get_font(10.5, "bold"),
+            fg="#0F172A",
+            bg="#FAF8F4",
+            anchor="w",
+        ).pack(fill="x")
+        lbl_this_dev = tk.Label(
+            hdr_left,
+            text="",
+            font=_get_font(8.8, "semibold"),
+            fg="#475569",
+            bg="#FAF8F4",
+            anchor="w",
+        )
+        lbl_this_dev.pack(fill="x", pady=(2, 0))
+
+        btn_ref_dev = tk.Label(
+            dev_hdr_in,
+            text="ATUALIZAR DISPOSITIVOS",
+            font=_get_font(8.8, "bold"),
+            fg="#0B1B33",
+            bg="#FFFFFF",
+            highlightbackground="#CBD5E1",
+            highlightthickness=1,
+            cursor="hand2",
+            padx=12,
+            pady=6,
+        )
+        btn_ref_dev.pack(side="right", padx=(10, 0))
+        btn_ref_dev.bind("<Enter>", lambda _e: btn_ref_dev.configure(bg="#F1F5F9"))
+        btn_ref_dev.bind("<Leave>", lambda _e: btn_ref_dev.configure(bg="#FFFFFF"))
+
+        dev_body = tk.Frame(dev_card, bg="#FFFFFF")
+        dev_body.pack(fill="both", expand=True, padx=12, pady=10)
+
+        dev_cv = tk.Canvas(dev_body, bg="#FFFFFF", bd=0, highlightthickness=0, height=180)
+        dev_sb = tk.Scrollbar(dev_body, orient="vertical", command=dev_cv.yview)
+        dev_list_f = tk.Frame(dev_cv, bg="#FFFFFF")
+        dev_list_f.bind(
+            "<Configure>",
+            lambda _e: dev_cv.configure(scrollregion=dev_cv.bbox("all")),
+        )
+        dev_win = dev_cv.create_window((0, 0), window=dev_list_f, anchor="nw")
+        dev_cv.bind("<Configure>", lambda e: dev_cv.itemconfigure(dev_win, width=e.width))
+        dev_cv.configure(yscrollcommand=dev_sb.set)
+        dev_cv.pack(side="left", fill="both", expand=True)
+        dev_sb.pack(side="right", fill="y")
+
+        def _render_devices_ui(res_dev: dict):
+            for ch in list(dev_list_f.winfo_children()):
+                ch.destroy()
+
+            cur_id = res_dev.get("current_device_id", "")
+            in_cloud = bool(res_dev.get("current_registered_cloud"))
+            devs = list(res_dev.get("devices") or [])
+
+            if in_cloud:
+                lbl_this_dev.configure(
+                    text=f"Este dispositivo CONSTA na nuvem (ID: {cur_id}) • {len(devs)} PC(s) listado(s)",
+                    fg="#15803D",
+                )
+            else:
+                lbl_this_dev.configure(
+                    text=f"Este dispositivo consta apenas localmente (ID: {cur_id}) • Conecte/sincronize para registrar na nuvem",
+                    fg="#B45309",
+                )
+
+            if not devs:
+                tk.Label(
+                    dev_list_f,
+                    text="Nenhum dispositivo registrado ainda.",
+                    font=_get_font(9.5),
+                    fg="#64748B",
+                    bg="#FFFFFF",
+                    pady=18,
+                ).pack(fill="x")
+                return
+
+            for idx, d in enumerate(devs):
+                is_cur = bool(d.get("is_current"))
+                row_bg = "#F8FAFC" if is_cur else "#FFFFFF"
+                row_bd = "#0B1B33" if is_cur else "#E2E8F0"
+                row = tk.Frame(dev_list_f, bg=row_bg, highlightbackground=row_bd, highlightthickness=1)
+                row.pack(fill="x", pady=(0, 8) if idx < len(devs) - 1 else 0)
+                rin = tk.Frame(row, bg=row_bg)
+                rin.pack(fill="x", padx=12, pady=8)
+
+                top_r = tk.Frame(rin, bg=row_bg)
+                top_r.pack(fill="x")
+
+                host = str(d.get("hostname") or d.get("device_id") or "PC")
+                tk.Label(
+                    top_r,
+                    text=host,
+                    font=_get_font(9.8, "bold"),
+                    fg="#0F172A",
+                    bg=row_bg,
+                ).pack(side="left")
+
+                if is_cur:
+                    tk.Label(
+                        top_r,
+                        text="ESTE PC",
+                        font=_get_font(7.8, "bold"),
+                        fg="#FFFFFF",
+                        bg="#0B1B33",
+                        padx=7,
+                        pady=2,
+                    ).pack(side="left", padx=(8, 0))
+
+                ver_txt = f"v{str(d.get('app_version') or '?').lstrip('v')}"
+                tk.Label(
+                    top_r,
+                    text=ver_txt,
+                    font=_get_font(8.0, "bold"),
+                    fg="#1E40AF",
+                    bg="#DBEAFE",
+                    padx=7,
+                    pady=2,
+                ).pack(side="left", padx=(6, 0))
+
+                synced_cl = bool(d.get("synced_cloud"))
+                tk.Label(
+                    top_r,
+                    text="Consta na nuvem" if synced_cl else "Somente local",
+                    font=_get_font(7.8, "bold"),
+                    fg="#166534" if synced_cl else "#92400E",
+                    bg="#DCFCE7" if synced_cl else "#FEF3C7",
+                    padx=7,
+                    pady=2,
+                ).pack(side="left", padx=(6, 0))
+
+                st_cat = str(d.get("status_cat") or "offline")
+                st_lbl = str(d.get("status_label") or "—")
+                st_fg = "#166534" if st_cat == "online" else ("#1D4ED8" if st_cat == "today" else "#64748B")
+                st_bg = "#DCFCE7" if st_cat == "online" else ("#EFF6FF" if st_cat == "today" else "#F1F5F9")
+                tk.Label(
+                    top_r,
+                    text=st_lbl,
+                    font=_get_font(8.0, "bold"),
+                    fg=st_fg,
+                    bg=st_bg,
+                    padx=8,
+                    pady=2,
+                ).pack(side="right")
+
+                sub_txt = (
+                    f"Usuário: {d.get('usuario', '—')}  •  PDV: {d.get('pdv', '—')}  •  "
+                    f"Último sinal: {d.get('last_seen_br', '—')}  •  IP: {d.get('ip_local', '—')}  •  "
+                    f"{d.get('modo_instalacao', '—')} ({d.get('device_id', '')})"
+                )
+                tk.Label(
+                    rin,
+                    text=sub_txt,
+                    font=_get_font(8.4),
+                    fg="#475569",
+                    bg=row_bg,
+                    anchor="w",
+                ).pack(fill="x", pady=(4, 0))
+
+        def _refresh_devices(fetch_cloud: bool = True):
+            if fetch_cloud:
+                lbl_this_dev.configure(text="Consultando dispositivos na nuvem...", fg="#1976D2")
+
+                def _job():
+                    res = list_devices(fetch_cloud=True)
+                    def _ui():
+                        if not self.winfo_exists():
+                            return
+                        _render_devices_ui(res)
+                        if res.get("error") and not res.get("cloud_ok"):
+                            lbl_feedback.configure(text=f"Dispositivos (cache local): {res['error']}", fg="#B45309")
+                    self.after(0, _ui)
+
+                threading.Thread(target=_job, daemon=True).start()
+            else:
+                _render_devices_ui(list_devices(fetch_cloud=False))
+
+        btn_ref_dev.bind("<Button-1>", lambda _e: _refresh_devices(fetch_cloud=True))
+        _render_devices_ui(list_devices(fetch_cloud=False))
+        # Consulta automática leve da nuvem ao abrir a aba
+        self.after(150, lambda: _refresh_devices(fetch_cloud=True))
+
         tk.Label(
             box,
             text="Como funciona fora da internet: todas as vendas, clientes, produtos, caixa, finanças e notas são gravados imediatamente no computador e enfileirados em data/sync_queue.json para envio automático assim que houver internet.",
-            font=_get_font(9.0),
+            font=_get_font(8.6),
             fg=_C["muted_fg"],
             bg=_C["bg"],
             justify="left",
-            wraplength=680,
+            wraplength=760,
             anchor="w",
-        ).pack(fill="x", pady=(6, 0))
+        ).pack(fill="x", pady=(2, 0))
 
     # ── Aba 2: Touch Screen ──────────────────────────────────────────────────
 

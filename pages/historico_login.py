@@ -383,6 +383,7 @@ class HistoricoLoginView(tk.Frame):
                     str(r.get("perfil") or ""),
                     str(r.get("status") or ""),
                     str(r.get("origem") or ""),
+                    str(r.get("maquina") or ""),
                     str(r.get("observacao") or ""),
                     str(r.get("data_hora") or ""),
                 ]).lower()
@@ -489,13 +490,14 @@ class HistoricoLoginView(tk.Frame):
         c.create_line(0, HDR_H, w, HDR_H, fill="#E2E8F0", width=1)
 
         cols = [
-            ("DATA / HORA", 0.00, 0.15),
-            ("USUÁRIO",     0.15, 0.20),
-            ("PERFIL",      0.35, 0.13),
-            ("ORIGEM",      0.48, 0.12),
-            ("STATUS",      0.60, 0.10),
-            ("OBSERVAÇÃO",  0.70, 0.18),
-            ("VERIFICAÇÃO", 0.88, 0.12),
+            ("DATA / HORA", 0.00, 0.14),
+            ("USUÁRIO",     0.14, 0.17),
+            ("PERFIL",      0.31, 0.11),
+            ("DISPOSITIVO", 0.42, 0.13),
+            ("ORIGEM",      0.55, 0.10),
+            ("STATUS",      0.65, 0.09),
+            ("OBSERVAÇÃO",  0.74, 0.15),
+            ("VERIFICAÇÃO", 0.89, 0.11),
         ]
         f_hdr = _get_font(8.5, "bold")
         for title, rx0, _rw in cols:
@@ -532,7 +534,11 @@ class HistoricoLoginView(tk.Frame):
             c.create_text(int(cols[1][1] * w) + 14, cy, text=u_txt, font=f_bold, fill="#0F172A", anchor="w")
 
             c.create_text(int(cols[2][1] * w) + 14, cy, text=r.get("perfil", "Operador"), font=f_val, fill="#475569", anchor="w")
-            c.create_text(int(cols[3][1] * w) + 14, cy, text=r.get("origem", "Tela de Login"), font=f_val, fill="#475569", anchor="w")
+            maq_txt = str(r.get("maquina") or "—")
+            if len(maq_txt) > 16:
+                maq_txt = maq_txt[:15].rstrip() + "…"
+            c.create_text(int(cols[3][1] * w) + 14, cy, text=maq_txt, font=f_val, fill="#334155", anchor="w")
+            c.create_text(int(cols[4][1] * w) + 14, cy, text=r.get("origem", "Tela de Login"), font=f_val, fill="#475569", anchor="w")
 
             st = str(r.get("status") or "Sucesso")
             if st == "Sucesso":
@@ -541,7 +547,7 @@ class HistoricoLoginView(tk.Frame):
                 sbg, sfg = "#FEE2E2", "#DC2626"
             else:
                 sbg, sfg = "#E2E8F0", "#334155"
-            bx = int(cols[4][1] * w) + 14
+            bx = int(cols[5][1] * w) + 14
             bw = 74
             bh = 24
             bimg = self._get_badge_img(bw, bh, sbg)
@@ -549,7 +555,7 @@ class HistoricoLoginView(tk.Frame):
             c.create_text(bx + bw / 2.0, cy - 0.5, text=st, font=f_badge, fill=sfg, anchor="center")
 
             obs = str(r.get("observacao") or r.get("maquina") or "—")
-            max_obs_w = max(70, int(cols[5][2] * w) - 24)
+            max_obs_w = max(70, int(cols[6][2] * w) - 24)
             try:
                 fobj = tkfont.Font(font=f_val, root=c)
                 if fobj.measure(obs) > max_obs_w:
@@ -558,11 +564,11 @@ class HistoricoLoginView(tk.Frame):
                     obs = obs.rstrip() + "…"
             except Exception:
                 pass
-            c.create_text(int(cols[5][1] * w) + 14, cy, text=obs, font=f_val, fill="#64748B", anchor="w")
+            c.create_text(int(cols[6][1] * w) + 14, cy, text=obs, font=f_val, fill="#64748B", anchor="w")
 
             # Botão "Verificar"
             ab_w, ab_h = 88, 28
-            ax1 = int(cols[6][1] * w) + 14
+            ax1 = int(cols[7][1] * w) + 14
             ay1 = cy - ab_h // 2
             ax2, ay2 = ax1 + ab_w, ay1 + ab_h
             is_hov = (self._hover_btn_idx == idx)
