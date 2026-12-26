@@ -87,10 +87,8 @@ def main():
         "name": f"PDV v{version}",
         "body": (
             f"Release v{version} — Pães Carioca PDV\n\n"
-            "- Correção definitiva do atualizador automático no Windows (execução silenciosa e reabertura automática após instalar) + fallback web caso a API do GitHub falhe\n"
-            "- Novo painel Dispositivos Conectados ao App (Configurações → Banco & Sincronização) mostrando cada PC, versão, usuário, PDV e status na nuvem\n"
-            "- Coluna e busca por Dispositivo no Histórico de Login\n"
-            "- Inclui todas as melhorias de Finanças, Notificações, Fechamento de Caixa, Clientes e Suporte"
+            "- Novo visual da aba Banco & Sincronização em Configurações com cards arredondados, 4 KPIs (Registros locais, Última sincronização, Fila offline e Estado da nuvem) e pílula de status\n"
+            "- Painel Dispositivos Conectados ao App integrado em Banco & Sincronização com status em nuvem, versão instalada, usuário, PDV e atualização em tempo real"
         ),
         "draft": False,
         "prerelease": False,

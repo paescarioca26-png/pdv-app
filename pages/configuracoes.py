@@ -646,6 +646,9 @@ class ConfiguracoesPage(ctk.CTkFrame):
         for ch in self._content_area.winfo_children():
             ch.destroy()
 
+        if hasattr(self, "_content_area"):
+            self._content_area.configure(bg="#F6F4ED" if tab_id == "nuvem" else _C["bg"])
+
         if tab_id == "sessao":
             self._build_sessao_tab()
         elif tab_id == "empresa":
@@ -1153,81 +1156,396 @@ class ConfiguracoesPage(ctk.CTkFrame):
     def _build_nuvem_tab(self):
         import threading
         from tkinter import filedialog
+        from config import get_data_dir
+        from components.ui_primitives import _FloatingCard, _hex_to_rgba, draw_h3slice_box
         from data.cloud_sync import get_sync_status, pull_from_cloud, sync_now
+        from data.dispositivos_db import list_devices
         from database import install_credentials_file
 
-        box = tk.Frame(self._content_area, bg=_C["bg"])
-        box.pack(side="top", fill="both", expand=True, padx=26, pady=20)
+        SCREEN_BG = "#F6F4ED"
+        box = tk.Frame(self._content_area, bg=SCREEN_BG)
+        box.pack(side="top", fill="both", expand=True, padx=16, pady=(12, 12))
 
-        st = get_sync_status()
+        h3_cache: dict = {}
 
-        card = tk.Frame(box, bg="#FAF8F4", highlightbackground="#E2DDD3", highlightthickness=1)
-        card.pack(fill="x", pady=(0, 16))
-        c_in = tk.Frame(card, bg="#FAF8F4")
-        c_in.pack(fill="x", padx=18, pady=14)
+        def _make_pill_btn(
+            parent,
+            text: str,
+            width: int,
+            height: int,
+            radius: int,
+            fill_hex: str,
+            hover_hex: str,
+            border_hex: str | None,
+            fg_hex: str,
+            font_tuple,
+            cmd=None,
+        ):
+            cv = tk.Canvas(parent, width=width, height=height, bg="#FFFFFF", bd=0, highlightthickness=0, cursor="hand2" if cmd else "")
+            state_box = {"fill": fill_hex, "text": text, "fg": fg_hex, "bd": border_hex}
 
-        lbl_conn = tk.Label(c_in, text="", font=_get_font(11, "bold"), fg="#0F172A", bg="#FAF8F4", anchor="w")
-        lbl_conn.pack(fill="x")
-        lbl_sub = tk.Label(c_in, text="", font=_get_font(9.4), fg=_C["muted_fg"], bg="#FAF8F4", anchor="w")
-        lbl_sub.pack(fill="x", pady=(4, 0))
-        from config import get_data_dir
-        lbl_pend = tk.Label(c_in, text="", font=_get_font(9.4, "semibold"), fg="#0B1B33", bg="#FAF8F4", anchor="w")
-        lbl_pend.pack(fill="x", pady=(6, 0))
-        lbl_dir = tk.Label(
-            c_in,
-            text=f"Pasta de dados deste PC: {get_data_dir()}",
-            font=_get_font(8.6),
-            fg=_C["muted_fg"],
-            bg="#FAF8F4",
+            def _paint():
+                if not cv.winfo_exists():
+                    return
+                cw = max(width, int(cv.winfo_width() or width))
+                ch = max(height, int(cv.winfo_height() or height))
+                f_rgba = _hex_to_rgba(state_box["fill"])
+                b_rgba = _hex_to_rgba(state_box["bd"]) if state_box["bd"] else None
+                draw_h3slice_box(cv, cw, ch, radius, f_rgba, b_rgba, 1.0 if b_rgba else 0.0, h3_cache)
+                cv.create_text(
+                    cw / 2.0,
+                    ch / 2.0 - 0.5,
+                    text=state_box["text"],
+                    font=font_tuple,
+                    fill=state_box["fg"],
+                    anchor="center",
+                )
+
+            _paint()
+            cv.bind("<Configure>", lambda _e: _paint())
+            if cmd:
+                cv.bind("<Button-1>", lambda _e: cmd())
+                cv.bind("<Enter>", lambda _e: (state_box.__setitem__("fill", hover_hex), _paint()))
+                cv.bind("<Leave>", lambda _e: (state_box.__setitem__("fill", fill_hex), _paint()))
+
+            def _update_style(new_text: str | None = None, new_fill: str | None = None, new_border: str | None = None, new_fg: str | None = None, new_w: int | None = None):
+                nonlocal width
+                if new_text is not None:
+                    state_box["text"] = new_text
+                if new_fill is not None:
+                    state_box["fill"] = new_fill
+                if new_border is not None:
+                    state_box["bd"] = new_border
+                if new_fg is not None:
+                    state_box["fg"] = new_fg
+                if new_w is not None and new_w != width:
+                    width = int(new_w)
+                    cv.configure(width=width)
+                _paint()
+
+            cv._update_style = _update_style
+            return cv
+
+        # ── 1. Card de Cabeçalho: Banco & Sincronização + Pill de Status ────
+        hdr_card = _FloatingCard(box, pad_x=6, pad_top=4, pad_bot=6, radius=14, alpha=16, screen_bg=SCREEN_BG)
+        hdr_card.configure(height=88)
+        hdr_card.pack(fill="x", pady=(0, 6))
+
+        hdr_left = tk.Frame(hdr_card.body, bg="#FFFFFF")
+        hdr_left.pack(side="left", fill="both", expand=True, padx=(12, 10), pady=8)
+        tk.Label(
+            hdr_left,
+            text="Banco & Sincronização",
+            font=_get_font(12.5, "bold"),
+            fg="#0F172A",
+            bg="#FFFFFF",
+            anchor="w",
+        ).pack(fill="x")
+        lbl_hdr_sub = tk.Label(
+            hdr_left,
+            text="Firebase Firestore (Offline-First) — controle de registros locais e fila pendente",
+            font=_get_font(9.2),
+            fg="#64748B",
+            bg="#FFFFFF",
             anchor="w",
         )
-        lbl_dir.pack(fill="x", pady=(4, 0))
+        lbl_hdr_sub.pack(fill="x", pady=(2, 0))
+
+        hdr_right = tk.Frame(hdr_card.body, bg="#FFFFFF")
+        hdr_right.pack(side="right", padx=(0, 12))
+        pill_status = _make_pill_btn(
+            hdr_right,
+            text="●  Conectado · Offline-First ativo",
+            width=242,
+            height=30,
+            radius=15,
+            fill_hex="#E8F5E9",
+            hover_hex="#E8F5E9",
+            border_hex="#B7DFBF",
+            fg_hex="#15803D",
+            font_tuple=_get_font(8.8, "semibold"),
+            cmd=None,
+        )
+        pill_status.pack(anchor="center")
+
+        # ── 2. Linha de 4 Cards KPI ──────────────────────────────────────────
+        kpi_row = tk.Frame(box, bg=SCREEN_BG)
+        kpi_row.pack(fill="x", pady=(0, 6))
+        for col_i in range(4):
+            kpi_row.columnconfigure(col_i, weight=1, uniform="nuvem_kpi")
+
+        def _make_kpi_card(col_idx: int, title: str):
+            kc = _FloatingCard(kpi_row, pad_x=6, pad_top=4, pad_bot=6, radius=14, alpha=16, screen_bg=SCREEN_BG)
+            kc.configure(height=118)
+            kc.grid(row=0, column=col_idx, sticky="ew", padx=(0, 4 if col_idx < 3 else 0))
+            in_f = tk.Frame(kc.body, bg="#FFFFFF")
+            in_f.pack(fill="both", expand=True, padx=12, pady=(6, 6))
+            tk.Label(in_f, text=title, font=_get_font(9.0), fg="#475569", bg="#FFFFFF", anchor="w").pack(fill="x")
+            lbl_val = tk.Label(in_f, text="—", font=_get_font(16.5, "bold"), fg="#0F172A", bg="#FFFFFF", anchor="w")
+            lbl_val.pack(fill="x", pady=(3, 1))
+            lbl_sub_k = tk.Label(in_f, text="", font=_get_font(8.4), fg="#64748B", bg="#FFFFFF", anchor="w")
+            lbl_sub_k.pack(fill="x")
+            return lbl_val, lbl_sub_k
+
+        k_reg_v, k_reg_s = _make_kpi_card(0, "Registros locais salvos")
+        k_sync_v, k_sync_s = _make_kpi_card(1, "Última sincronização")
+        k_fila_v, k_fila_s = _make_kpi_card(2, "Fila de envio offline")
+        k_nuv_v, k_nuv_s = _make_kpi_card(3, "Estado da nuvem")
+
+        # ── 3. Card de Ações e Explicação Offline-First ─────────────────────
+        act_card = _FloatingCard(box, pad_x=6, pad_top=4, pad_bot=6, radius=14, alpha=16, screen_bg=SCREEN_BG)
+        act_card.configure(height=144)
+        act_card.pack(fill="x", pady=(0, 6))
+
+        act_in = tk.Frame(act_card.body, bg="#FFFFFF")
+        act_in.pack(fill="both", expand=True, padx=14, pady=(8, 8))
+
+        btns_row = tk.Frame(act_in, bg="#FFFFFF")
+        btns_row.pack(fill="x", pady=(0, 8))
+
+        lbl_feedback = tk.Label(btns_row, text="", font=_get_font(8.8, "semibold"), fg=_C["blue"], bg="#FFFFFF", anchor="w")
 
         def _refresh_status_labels():
             cur = get_sync_status()
             if cur["connected"]:
-                lbl_conn.configure(text="Firebase Firestore Conectado (Offline-First Ativo)", fg="#15803D")
+                pill_status._update_style(
+                    new_text="●  Conectado · Offline-First ativo",
+                    new_fill="#E8F5E9",
+                    new_border="#B7DFBF",
+                    new_fg="#15803D",
+                    new_w=236,
+                )
+                k_nuv_v.configure(text="OK", fg="#15803D")
+                k_nuv_s.configure(text="Sem conflitos críticos")
             elif cur["has_credentials"]:
-                lbl_conn.configure(text="Modo Offline Local (Credenciais prontas — aguardando conexão)", fg="#B45309")
+                pill_status._update_style(
+                    new_text="●  Modo Offline · Aguardando internet",
+                    new_fill="#FFF4DC",
+                    new_border="#F3D391",
+                    new_fg="#B45309",
+                    new_w=252,
+                )
+                k_nuv_v.configure(text="Offline", fg="#B45309")
+                k_nuv_s.configure(text="Credenciais prontas")
             else:
-                lbl_conn.configure(text="Modo 100% Offline (JSON Local Ativo)", fg="#0B1B33")
+                pill_status._update_style(
+                    new_text="●  Modo 100% Offline (JSON Local)",
+                    new_fill="#F1F5F9",
+                    new_border="#CBD5E1",
+                    new_fg="#334155",
+                    new_w=238,
+                )
+                k_nuv_v.configure(text="Local", fg="#0B1B33")
+                k_nuv_s.configure(text="Configure .json para nuvem")
 
-            last_s = cur.get("last_sync") or "Ainda não sincronizado"
-            if last_s and "T" in last_s:
+            k_reg_v.configure(text=str(int(cur.get("total_local_records") or 0)))
+            k_reg_s.configure(text="Armazenamento local do PC")
+
+            raw_sync = cur.get("last_sync") or ""
+            if raw_sync and "T" in raw_sync:
                 try:
-                    last_s = datetime.datetime.fromisoformat(last_s).strftime("%d/%m/%Y às %H:%M:%S")
+                    dt_s = datetime.datetime.fromisoformat(raw_sync)
+                    k_sync_v.configure(text=dt_s.strftime("%H:%M:%S"))
+                    k_sync_s.configure(text=dt_s.strftime("%d/%m/%Y"))
                 except Exception:
-                    pass
-            lbl_sub.configure(
-                text=f"Registros locais salvos: {cur['total_local_records']}   •   Última sincronização na nuvem: {last_s}"
-            )
+                    k_sync_v.configure(text="—")
+                    k_sync_s.configure(text=str(raw_sync))
+            else:
+                k_sync_v.configure(text="—")
+                k_sync_s.configure(text="Ainda não sincronizado")
+
             p_cnt = int(cur.get("pending_count") or 0)
+            k_fila_v.configure(text=str(p_cnt), fg="#D97706" if p_cnt > 0 else "#15803D")
             if p_cnt > 0:
-                cols_txt = ", ".join(cur.get("pending_collections")[:5])
-                more = f" (+{p_cnt - 5})" if p_cnt > 5 else ""
-                lbl_pend.configure(
-                    text=f"Fila de envio offline: {p_cnt} {'coleção pendente' if p_cnt == 1 else 'coleções pendentes'} ({cols_txt}{more})",
-                    fg="#B45309",
+                cols_txt = ", ".join((cur.get("pending_collections") or [])[:2])
+                k_fila_s.configure(
+                    text=f"{'Coleção aguardando' if p_cnt == 1 else 'Coleções aguardando'} ({cols_txt})"
+                    if cols_txt
+                    else "Coleções aguardando envio"
                 )
             else:
-                lbl_pend.configure(text="Fila de envio offline: nenhuma alteração pendente", fg="#15803D")
+                k_fila_s.configure(text="Nenhuma alteração pendente")
 
-        _refresh_status_labels()
+        # ── 4. Card de Dispositivos Conectados ao App ────────────────────────
+        dev_card = _FloatingCard(box, pad_x=6, pad_top=4, pad_bot=6, radius=14, alpha=16, screen_bg=SCREEN_BG)
+        dev_card.configure(height=230)
+        dev_card.pack(fill="both", expand=True)
 
-        lbl_feedback = tk.Label(box, text="", font=_get_font(9.2, "semibold"), fg=_C["blue"], bg=_C["bg"], anchor="w")
-        lbl_feedback.pack(fill="x", pady=(0, 12))
+        dev_wrap = tk.Frame(dev_card.body, bg="#FFFFFF")
+        dev_wrap.pack(fill="both", expand=True, padx=12, pady=8)
 
-        btns_row = tk.Frame(box, bg=_C["bg"])
-        btns_row.pack(fill="x", pady=(0, 14))
+        dev_hdr = tk.Frame(dev_wrap, bg="#FFFFFF")
+        dev_hdr.pack(fill="x", pady=(0, 8))
 
-        def _make_action_btn(parent_f, text: str, bg: str, hov: str, fg: str, cmd, border: str = ""):
-            kw_b = {"highlightbackground": border, "highlightthickness": 1} if border else {}
-            b = tk.Label(parent_f, text=text, font=_get_font(9.4, "bold"), fg=fg, bg=bg, cursor="hand2", padx=16, pady=9, **kw_b)
-            b.pack(side="left", padx=(0, 10))
-            b.bind("<Button-1>", lambda _e: cmd())
-            b.bind("<Enter>", lambda _e: b.configure(bg=hov))
-            b.bind("<Leave>", lambda _e: b.configure(bg=bg))
-            return b
+        dev_hdr_l = tk.Frame(dev_hdr, bg="#FFFFFF")
+        dev_hdr_l.pack(side="left", fill="x", expand=True)
+        tk.Label(
+            dev_hdr_l,
+            text="Dispositivos Conectados ao App",
+            font=_get_font(10.8, "bold"),
+            fg="#0F172A",
+            bg="#FFFFFF",
+            anchor="w",
+        ).pack(fill="x")
+        lbl_this_dev = tk.Label(
+            dev_hdr_l,
+            text="",
+            font=_get_font(8.8, "semibold"),
+            fg="#475569",
+            bg="#FFFFFF",
+            anchor="w",
+        )
+        lbl_this_dev.pack(fill="x", pady=(2, 0))
+
+        tk.Frame(dev_wrap, bg="#EDE9E1", height=1).pack(fill="x", pady=(0, 8))
+
+        dev_scroll_host = tk.Frame(dev_wrap, bg="#FFFFFF")
+        dev_scroll_host.pack(fill="both", expand=True)
+
+        dev_cv = tk.Canvas(dev_scroll_host, bg="#FFFFFF", bd=0, highlightthickness=0, height=140)
+        dev_sb = tk.Scrollbar(dev_scroll_host, orient="vertical", command=dev_cv.yview)
+        dev_list_f = tk.Frame(dev_cv, bg="#FFFFFF")
+        dev_list_f.bind(
+            "<Configure>",
+            lambda _e: dev_cv.configure(scrollregion=dev_cv.bbox("all")),
+        )
+        dev_win = dev_cv.create_window((0, 0), window=dev_list_f, anchor="nw")
+        dev_cv.bind("<Configure>", lambda e: dev_cv.itemconfigure(dev_win, width=e.width))
+        dev_cv.configure(yscrollcommand=dev_sb.set)
+        dev_cv.pack(side="left", fill="both", expand=True)
+        dev_sb.pack(side="right", fill="y")
+
+        def _render_devices_ui(res_dev: dict):
+            for ch in list(dev_list_f.winfo_children()):
+                ch.destroy()
+
+            cur_id = res_dev.get("current_device_id", "")
+            in_cloud = bool(res_dev.get("current_registered_cloud"))
+            devs = list(res_dev.get("devices") or [])
+
+            if in_cloud:
+                lbl_this_dev.configure(
+                    text=f"●  Este dispositivo CONSTA na nuvem (ID: {cur_id})  •  {len(devs)} PC(s) listado(s)",
+                    fg="#15803D",
+                )
+            else:
+                lbl_this_dev.configure(
+                    text=f"●  Este dispositivo consta apenas localmente (ID: {cur_id})  •  Sincronize para enviar à nuvem",
+                    fg="#B45309",
+                )
+
+            if not devs:
+                tk.Label(
+                    dev_list_f,
+                    text="Nenhum dispositivo registrado ainda.",
+                    font=_get_font(9.5),
+                    fg="#64748B",
+                    bg="#FFFFFF",
+                    pady=18,
+                ).pack(fill="x")
+                return
+
+            f_host = _get_font(9.8, "bold")
+            f_pill = _get_font(7.9, "bold")
+            f_sub = _get_font(8.4)
+            tmp_font_host = tkfont.Font(font=f_host, root=dev_list_f)
+            tmp_font_pill = tkfont.Font(font=f_pill, root=dev_list_f)
+
+            for idx, d in enumerate(devs):
+                is_cur = bool(d.get("is_current"))
+                fill_hex = "#F8FAFC" if is_cur else "#FAF8F4"
+                bd_hex = "#0B1B33" if is_cur else "#E2DDD3"
+                row_h = 66
+                rc = tk.Canvas(dev_list_f, height=row_h, bg="#FFFFFF", bd=0, highlightthickness=0)
+                rc.pack(fill="x", pady=(0, 8) if idx < len(devs) - 1 else 0)
+
+                def _draw_dev_row(canvas=rc, item=d, cur=is_cur, fh=fill_hex, bh=bd_hex, rh=row_h):
+                    if not canvas.winfo_exists():
+                        return
+                    cw = max(320, int(canvas.winfo_width() or 700))
+                    draw_h3slice_box(
+                        canvas,
+                        cw,
+                        rh,
+                        10,
+                        _hex_to_rgba(fh),
+                        _hex_to_rgba(bh),
+                        1.2 if cur else 1.0,
+                        h3_cache,
+                    )
+                    # Nome do computador
+                    host = str(item.get("hostname") or item.get("device_id") or "PC")
+                    x = 14
+                    y_top = 22
+                    canvas.create_text(x, y_top, text=host, font=f_host, fill="#0F172A", anchor="w")
+                    x += tmp_font_host.measure(host) + 10
+
+                    # Pills inline (rounded via canvas polygon/ovals — leves e rápidos)
+                    pills = []
+                    if cur:
+                        pills.append(("ESTE PC", "#0B1B33", "#FFFFFF"))
+                    ver_txt = f"v{str(item.get('app_version') or '?').lstrip('v')}"
+                    pills.append((ver_txt, "#DBEAFE", "#1E40AF"))
+                    synced_cl = bool(item.get("synced_cloud"))
+                    pills.append(("Consta na nuvem" if synced_cl else "Somente local", "#DCFCE7" if synced_cl else "#FEF3C7", "#166534" if synced_cl else "#92400E"))
+
+                    for p_txt, p_bg, p_fg in pills:
+                        pw = tmp_font_pill.measure(p_txt) + 14
+                        ph = 20
+                        py0 = y_top - ph // 2
+                        canvas.create_rectangle(x + 4, py0, x + pw - 4, py0 + ph, fill=p_bg, outline="")
+                        canvas.create_rectangle(x, py0 + 4, x + pw, py0 + ph - 4, fill=p_bg, outline="")
+                        canvas.create_oval(x, py0, x + 8, py0 + 8, fill=p_bg, outline="")
+                        canvas.create_oval(x + pw - 8, py0, x + pw, py0 + 8, fill=p_bg, outline="")
+                        canvas.create_oval(x, py0 + ph - 8, x + 8, py0 + ph, fill=p_bg, outline="")
+                        canvas.create_oval(x + pw - 8, py0 + ph - 8, x + pw, py0 + ph, fill=p_bg, outline="")
+                        canvas.create_text(x + pw / 2.0, y_top - 0.5, text=p_txt, font=f_pill, fill=p_fg, anchor="center")
+                        x += pw + 6
+
+                    # Pill de status à direita
+                    st_cat = str(item.get("status_cat") or "offline")
+                    st_lbl = str(item.get("status_label") or "—")
+                    st_fg = "#166534" if st_cat == "online" else ("#1D4ED8" if st_cat == "today" else "#64748B")
+                    st_bg = "#DCFCE7" if st_cat == "online" else ("#EFF6FF" if st_cat == "today" else "#E2E8F0")
+                    sw = tmp_font_pill.measure(st_lbl) + 18
+                    sh = 22
+                    sx = cw - 14 - sw
+                    sy0 = y_top - sh // 2
+                    canvas.create_rectangle(sx + 5, sy0, sx + sw - 5, sy0 + sh, fill=st_bg, outline="")
+                    canvas.create_rectangle(sx, sy0 + 5, sx + sw, sy0 + sh - 5, fill=st_bg, outline="")
+                    canvas.create_oval(sx, sy0, sx + 10, sy0 + 10, fill=st_bg, outline="")
+                    canvas.create_oval(sx + sw - 10, sy0, sx + sw, sy0 + 10, fill=st_bg, outline="")
+                    canvas.create_oval(sx, sy0 + sh - 10, sx + 10, sy0 + sh, fill=st_bg, outline="")
+                    canvas.create_oval(sx + sw - 10, sy0 + sh - 10, sx + sw, sy0 + sh, fill=st_bg, outline="")
+                    canvas.create_text(sx + sw / 2.0, y_top - 0.5, text=st_lbl, font=f_pill, fill=st_fg, anchor="center")
+
+                    sub_txt = (
+                        f"Usuário: {item.get('usuario', '—')}   •   PDV: {item.get('pdv', '—')}   •   "
+                        f"Último sinal: {item.get('last_seen_br', '—')}   •   IP: {item.get('ip_local', '—')}   •   "
+                        f"{item.get('modo_instalacao', '—')} ({item.get('device_id', '')})"
+                    )
+                    canvas.create_text(14, 46, text=sub_txt, font=f_sub, fill="#475569", anchor="w")
+
+                _draw_dev_row()
+                rc.bind("<Configure>", lambda _e, fn=_draw_dev_row: fn())
+
+        def _refresh_devices(fetch_cloud: bool = True):
+            if fetch_cloud:
+                lbl_this_dev.configure(text="●  Consultando dispositivos na nuvem...", fg="#1976D2")
+
+                def _job():
+                    res = list_devices(fetch_cloud=True)
+                    def _ui():
+                        if not self.winfo_exists():
+                            return
+                        _render_devices_ui(res)
+                        if res.get("error") and not res.get("cloud_ok"):
+                            lbl_feedback.configure(text=f"Dispositivos (cache local): {res['error']}", fg="#B45309")
+                    self.after(0, _ui)
+
+                threading.Thread(target=_job, daemon=True).start()
+            else:
+                _render_devices_ui(list_devices(fetch_cloud=False))
 
         def _run_sync():
             lbl_feedback.configure(text="Verificando conexão e sincronizando...", fg="#1976D2")
@@ -1282,7 +1600,8 @@ class ConfiguracoesPage(ctk.CTkFrame):
                     from database import initialize_firebase
                     from data.cloud_sync import sync_bidirectional
                     db = initialize_firebase(force=True)
-                    res_bi = sync_bidirectional(check_network=True) if db is not None else {"ok": False}
+                    if db is not None:
+                        sync_bidirectional(check_network=True)
 
                     def _done_c():
                         if not self.winfo_exists():
@@ -1305,219 +1624,85 @@ class ConfiguracoesPage(ctk.CTkFrame):
             except Exception as exc:
                 lbl_feedback.configure(text=f"Erro ao importar credencial: {exc}", fg="#DC2626")
 
-        _make_action_btn(btns_row, "SINCRONIZAR AGORA", "#0B1B33", "#162B4E", "#FFFFFF", _run_sync)
-        _make_action_btn(btns_row, "BAIXAR DA NUVEM", "#FFFFFF", "#F1F5F9", "#0F172A", _run_pull, border="#CBD5E1")
-        _make_action_btn(btns_row, "CONFIGURAR FIREBASE (.JSON)", "#FFFFFF", "#F1F5F9", "#1976D2", _import_cred, border="#CBD5E1")
+        # Botões arredondados no card de Ações
+        _make_pill_btn(
+            btns_row,
+            text="Sincronizar agora",
+            width=142,
+            height=36,
+            radius=9,
+            fill_hex="#0B1B33",
+            hover_hex="#162B4E",
+            border_hex=None,
+            fg_hex="#FFFFFF",
+            font_tuple=_get_font(9.2, "bold"),
+            cmd=_run_sync,
+        ).pack(side="left", padx=(0, 10))
 
-        # ── Bloco: Dispositivos Conectados ao App ────────────────────────────
-        from data.dispositivos_db import list_devices
+        _make_pill_btn(
+            btns_row,
+            text="Baixar da nuvem",
+            width=136,
+            height=36,
+            radius=9,
+            fill_hex="#FFFFFF",
+            hover_hex="#F1F5F9",
+            border_hex="#CBD5E1",
+            fg_hex="#0F172A",
+            font_tuple=_get_font(9.2, "semibold"),
+            cmd=_run_pull,
+        ).pack(side="left", padx=(0, 10))
 
-        dev_card = tk.Frame(box, bg="#FFFFFF", highlightbackground="#E2DDD3", highlightthickness=1)
-        dev_card.pack(fill="both", expand=True, pady=(0, 10))
-        dev_hdr = tk.Frame(dev_card, bg="#FAF8F4")
-        dev_hdr.pack(fill="x", padx=1, pady=(1, 0))
-        tk.Frame(dev_card, bg="#E2DDD3", height=1).pack(fill="x")
+        _make_pill_btn(
+            btns_row,
+            text="Configurar Firebase (.json)",
+            width=192,
+            height=36,
+            radius=9,
+            fill_hex="#E3F5EC",
+            hover_hex="#D1EEDF",
+            border_hex="#A7D7BA",
+            fg_hex="#0F172A",
+            font_tuple=_get_font(9.2, "semibold"),
+            cmd=_import_cred,
+        ).pack(side="left", padx=(0, 12))
 
-        dev_hdr_in = tk.Frame(dev_hdr, bg="#FAF8F4")
-        dev_hdr_in.pack(fill="x", padx=16, pady=10)
+        lbl_feedback.pack(side="left", fill="x", expand=True)
 
-        hdr_left = tk.Frame(dev_hdr_in, bg="#FAF8F4")
-        hdr_left.pack(side="left", fill="x", expand=True)
-        tk.Label(
-            hdr_left,
-            text="Dispositivos Conectados ao App",
-            font=_get_font(10.5, "bold"),
-            fg="#0F172A",
-            bg="#FAF8F4",
-            anchor="w",
-        ).pack(fill="x")
-        lbl_this_dev = tk.Label(
-            hdr_left,
-            text="",
-            font=_get_font(8.8, "semibold"),
+        lbl_info = tk.Label(
+            act_in,
+            text=(
+                "Como funciona fora da internet: todas as vendas, clientes, produtos, caixa, finanças e notas são gravados "
+                f"imediatamente no computador e enfileirados em data/sync_queue.json para envio automático.\nPasta local: {get_data_dir()}"
+            ),
+            font=_get_font(8.5),
             fg="#475569",
-            bg="#FAF8F4",
-            anchor="w",
-        )
-        lbl_this_dev.pack(fill="x", pady=(2, 0))
-
-        btn_ref_dev = tk.Label(
-            dev_hdr_in,
-            text="ATUALIZAR DISPOSITIVOS",
-            font=_get_font(8.8, "bold"),
-            fg="#0B1B33",
             bg="#FFFFFF",
-            highlightbackground="#CBD5E1",
-            highlightthickness=1,
-            cursor="hand2",
-            padx=12,
-            pady=6,
-        )
-        btn_ref_dev.pack(side="right", padx=(10, 0))
-        btn_ref_dev.bind("<Enter>", lambda _e: btn_ref_dev.configure(bg="#F1F5F9"))
-        btn_ref_dev.bind("<Leave>", lambda _e: btn_ref_dev.configure(bg="#FFFFFF"))
-
-        dev_body = tk.Frame(dev_card, bg="#FFFFFF")
-        dev_body.pack(fill="both", expand=True, padx=12, pady=10)
-
-        dev_cv = tk.Canvas(dev_body, bg="#FFFFFF", bd=0, highlightthickness=0, height=180)
-        dev_sb = tk.Scrollbar(dev_body, orient="vertical", command=dev_cv.yview)
-        dev_list_f = tk.Frame(dev_cv, bg="#FFFFFF")
-        dev_list_f.bind(
-            "<Configure>",
-            lambda _e: dev_cv.configure(scrollregion=dev_cv.bbox("all")),
-        )
-        dev_win = dev_cv.create_window((0, 0), window=dev_list_f, anchor="nw")
-        dev_cv.bind("<Configure>", lambda e: dev_cv.itemconfigure(dev_win, width=e.width))
-        dev_cv.configure(yscrollcommand=dev_sb.set)
-        dev_cv.pack(side="left", fill="both", expand=True)
-        dev_sb.pack(side="right", fill="y")
-
-        def _render_devices_ui(res_dev: dict):
-            for ch in list(dev_list_f.winfo_children()):
-                ch.destroy()
-
-            cur_id = res_dev.get("current_device_id", "")
-            in_cloud = bool(res_dev.get("current_registered_cloud"))
-            devs = list(res_dev.get("devices") or [])
-
-            if in_cloud:
-                lbl_this_dev.configure(
-                    text=f"Este dispositivo CONSTA na nuvem (ID: {cur_id}) • {len(devs)} PC(s) listado(s)",
-                    fg="#15803D",
-                )
-            else:
-                lbl_this_dev.configure(
-                    text=f"Este dispositivo consta apenas localmente (ID: {cur_id}) • Conecte/sincronize para registrar na nuvem",
-                    fg="#B45309",
-                )
-
-            if not devs:
-                tk.Label(
-                    dev_list_f,
-                    text="Nenhum dispositivo registrado ainda.",
-                    font=_get_font(9.5),
-                    fg="#64748B",
-                    bg="#FFFFFF",
-                    pady=18,
-                ).pack(fill="x")
-                return
-
-            for idx, d in enumerate(devs):
-                is_cur = bool(d.get("is_current"))
-                row_bg = "#F8FAFC" if is_cur else "#FFFFFF"
-                row_bd = "#0B1B33" if is_cur else "#E2E8F0"
-                row = tk.Frame(dev_list_f, bg=row_bg, highlightbackground=row_bd, highlightthickness=1)
-                row.pack(fill="x", pady=(0, 8) if idx < len(devs) - 1 else 0)
-                rin = tk.Frame(row, bg=row_bg)
-                rin.pack(fill="x", padx=12, pady=8)
-
-                top_r = tk.Frame(rin, bg=row_bg)
-                top_r.pack(fill="x")
-
-                host = str(d.get("hostname") or d.get("device_id") or "PC")
-                tk.Label(
-                    top_r,
-                    text=host,
-                    font=_get_font(9.8, "bold"),
-                    fg="#0F172A",
-                    bg=row_bg,
-                ).pack(side="left")
-
-                if is_cur:
-                    tk.Label(
-                        top_r,
-                        text="ESTE PC",
-                        font=_get_font(7.8, "bold"),
-                        fg="#FFFFFF",
-                        bg="#0B1B33",
-                        padx=7,
-                        pady=2,
-                    ).pack(side="left", padx=(8, 0))
-
-                ver_txt = f"v{str(d.get('app_version') or '?').lstrip('v')}"
-                tk.Label(
-                    top_r,
-                    text=ver_txt,
-                    font=_get_font(8.0, "bold"),
-                    fg="#1E40AF",
-                    bg="#DBEAFE",
-                    padx=7,
-                    pady=2,
-                ).pack(side="left", padx=(6, 0))
-
-                synced_cl = bool(d.get("synced_cloud"))
-                tk.Label(
-                    top_r,
-                    text="Consta na nuvem" if synced_cl else "Somente local",
-                    font=_get_font(7.8, "bold"),
-                    fg="#166534" if synced_cl else "#92400E",
-                    bg="#DCFCE7" if synced_cl else "#FEF3C7",
-                    padx=7,
-                    pady=2,
-                ).pack(side="left", padx=(6, 0))
-
-                st_cat = str(d.get("status_cat") or "offline")
-                st_lbl = str(d.get("status_label") or "—")
-                st_fg = "#166534" if st_cat == "online" else ("#1D4ED8" if st_cat == "today" else "#64748B")
-                st_bg = "#DCFCE7" if st_cat == "online" else ("#EFF6FF" if st_cat == "today" else "#F1F5F9")
-                tk.Label(
-                    top_r,
-                    text=st_lbl,
-                    font=_get_font(8.0, "bold"),
-                    fg=st_fg,
-                    bg=st_bg,
-                    padx=8,
-                    pady=2,
-                ).pack(side="right")
-
-                sub_txt = (
-                    f"Usuário: {d.get('usuario', '—')}  •  PDV: {d.get('pdv', '—')}  •  "
-                    f"Último sinal: {d.get('last_seen_br', '—')}  •  IP: {d.get('ip_local', '—')}  •  "
-                    f"{d.get('modo_instalacao', '—')} ({d.get('device_id', '')})"
-                )
-                tk.Label(
-                    rin,
-                    text=sub_txt,
-                    font=_get_font(8.4),
-                    fg="#475569",
-                    bg=row_bg,
-                    anchor="w",
-                ).pack(fill="x", pady=(4, 0))
-
-        def _refresh_devices(fetch_cloud: bool = True):
-            if fetch_cloud:
-                lbl_this_dev.configure(text="Consultando dispositivos na nuvem...", fg="#1976D2")
-
-                def _job():
-                    res = list_devices(fetch_cloud=True)
-                    def _ui():
-                        if not self.winfo_exists():
-                            return
-                        _render_devices_ui(res)
-                        if res.get("error") and not res.get("cloud_ok"):
-                            lbl_feedback.configure(text=f"Dispositivos (cache local): {res['error']}", fg="#B45309")
-                    self.after(0, _ui)
-
-                threading.Thread(target=_job, daemon=True).start()
-            else:
-                _render_devices_ui(list_devices(fetch_cloud=False))
-
-        btn_ref_dev.bind("<Button-1>", lambda _e: _refresh_devices(fetch_cloud=True))
-        _render_devices_ui(list_devices(fetch_cloud=False))
-        # Consulta automática leve da nuvem ao abrir a aba
-        self.after(150, lambda: _refresh_devices(fetch_cloud=True))
-
-        tk.Label(
-            box,
-            text="Como funciona fora da internet: todas as vendas, clientes, produtos, caixa, finanças e notas são gravados imediatamente no computador e enfileirados em data/sync_queue.json para envio automático assim que houver internet.",
-            font=_get_font(8.6),
-            fg=_C["muted_fg"],
-            bg=_C["bg"],
             justify="left",
             wraplength=760,
             anchor="w",
-        ).pack(fill="x", pady=(2, 0))
+        )
+        lbl_info.pack(fill="x")
+        act_in.bind("<Configure>", lambda e: lbl_info.configure(wraplength=max(320, int(e.width) - 30)))
+
+        # Botão Atualizar Dispositivos dentro do cabeçalho do card Dispositivos
+        _make_pill_btn(
+            dev_hdr,
+            text="Atualizar dispositivos",
+            width=162,
+            height=32,
+            radius=9,
+            fill_hex="#FFFFFF",
+            hover_hex="#F1F5F9",
+            border_hex="#CBD5E1",
+            fg_hex="#0F172A",
+            font_tuple=_get_font(8.8, "semibold"),
+            cmd=lambda: _refresh_devices(fetch_cloud=True),
+        ).pack(side="right", padx=(10, 0))
+
+        _refresh_status_labels()
+        _render_devices_ui(list_devices(fetch_cloud=False))
+        self.after(150, lambda: _refresh_devices(fetch_cloud=True))
 
     # ── Aba 2: Touch Screen ──────────────────────────────────────────────────
 
