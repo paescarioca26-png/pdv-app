@@ -14,11 +14,11 @@ def ensure_sidebar_icons(icons_dir: str, force: bool = False):
     os.makedirs(icons_dir, exist_ok=True)
     assets_dir = os.path.dirname(icons_dir)
 
-    marker = os.path.join(icons_dir, ".v6_cplug_menu")
+    marker = os.path.join(icons_dir, ".v8_cplug_menu")
     if not force and os.path.exists(marker):
         return
     # Remove marcador antigo para forçar regeneração
-    old_markers = [".v3_cplug_menu", ".v4_cplug_menu", ".v5_cplug_menu"]
+    old_markers = [".v3_cplug_menu", ".v4_cplug_menu", ".v5_cplug_menu", ".v6_cplug_menu", ".v7_cplug_menu"]
     for om in old_markers:
         op = os.path.join(icons_dir, om)
         if os.path.exists(op):
@@ -159,6 +159,61 @@ def ensure_sidebar_icons(icons_dir: str, force: bool = False):
         d.ellipse([58, 70, 70, 82], fill=(11, 27, 51, 255) if cname == "active" else (255, 255, 255, 255))
         d.polygon([(60, 78), (68, 78), (66, 92), (62, 92)], fill=(11, 27, 51, 255) if cname == "active" else (255, 255, 255, 255))
         im.resize((48, 48), Image.Resampling.LANCZOS).save(os.path.join(icons_dir, f"area_admin_{cname}.png"))
+
+        # 13. Notificações: Sino vetorial suave (estilo Lucide/Material em supersampling 256px)
+        im_b = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+        db = ImageDraw.Draw(im_b)
+        lw_b = 17
+        cap_r = lw_b // 2
+
+        def _stroke_smooth(pts):
+            db.line(pts, fill=color, width=lw_b, joint="curve")
+            for px, py in (pts[0], pts[-1]):
+                db.ellipse([px - cap_r, py - cap_r, px + cap_r, py + cap_r], fill=color)
+
+        # Pino / topo do sino
+        _stroke_smooth([(128.0, 26.0), (128.0, 42.0)])
+
+        # Cúpula + saia curvada contínua
+        bell_pts = []
+        # Lado esquerdo curvado para baixo (de y=174, x=48 até y=92, x=76)
+        for i in range(18):
+            t = i / 17.0
+            # Bezier cúbica suave da base esquerda até o início da cúpula
+            p0, p1, p2, p3 = (48.0, 174.0), (68.0, 152.0), (76.0, 126.0), (76.0, 94.0)
+            mt = 1.0 - t
+            bx = mt**3 * p0[0] + 3 * mt**2 * t * p1[0] + 3 * mt * t**2 * p2[0] + t**3 * p3[0]
+            by = mt**3 * p0[1] + 3 * mt**2 * t * p1[1] + 3 * mt * t**2 * p2[1] + t**3 * p3[1]
+            bell_pts.append((bx, by))
+        # Arco superior da cúpula (180° -> 0°)
+        for i in range(1, 29):
+            ang = math.radians(180.0 - (180.0 * i / 28.0))
+            bx = 128.0 + 52.0 * math.cos(ang)
+            by = 94.0 - 52.0 * math.sin(ang)
+            bell_pts.append((bx, by))
+        # Lado direito curvado para baixo (espelhado)
+        for i in range(1, 18):
+            t = i / 17.0
+            p0, p1, p2, p3 = (180.0, 94.0), (180.0, 126.0), (188.0, 152.0), (208.0, 174.0)
+            mt = 1.0 - t
+            bx = mt**3 * p0[0] + 3 * mt**2 * t * p1[0] + 3 * mt * t**2 * p2[0] + t**3 * p3[0]
+            by = mt**3 * p0[1] + 3 * mt**2 * t * p1[1] + 3 * mt * t**2 * p2[1] + t**3 * p3[1]
+            bell_pts.append((bx, by))
+        _stroke_smooth(bell_pts)
+
+        # Barra da base horizontal limpa
+        _stroke_smooth([(44.0, 176.0), (212.0, 176.0)])
+
+        # Badalo inferior suave
+        clap_pts = []
+        for i in range(21):
+            ang = math.radians(160.0 - (140.0 * i / 20.0))
+            cx_c = 128.0 + 24.0 * math.cos(ang)
+            cy_c = 186.0 + 24.0 * math.sin(ang)
+            clap_pts.append((cx_c, cy_c))
+        _stroke_smooth(clap_pts)
+
+        im_b.resize((48, 48), Image.Resampling.LANCZOS).save(os.path.join(icons_dir, f"notificacoes_{cname}.png"))
 
     # ─── Ícones do Submenu Gaveta ────────────────────────────────────────────────
     # Cor slate-gray para os ícones do submenu (#64748B)

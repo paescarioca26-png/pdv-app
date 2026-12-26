@@ -6,8 +6,9 @@ Base de Dados de Movimentações da Gaveta (Sangria e Reforço)
 import os
 import json
 import datetime
+from config import get_data_dir
 
-DATA_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = get_data_dir()
 GAVETA_FILE = os.path.join(DATA_DIR, "gaveta.json")
 
 
@@ -23,8 +24,11 @@ def _load_data() -> list:
 
 def _save_data(data: list):
     try:
+        os.makedirs(DATA_DIR, exist_ok=True)
         with open(GAVETA_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
+        from data.cloud_sync import mark_collection_dirty
+        mark_collection_dirty("gaveta")
     except Exception:
         pass
 

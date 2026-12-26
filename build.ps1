@@ -1,4 +1,4 @@
-# ============================================================
+﻿# ============================================================
 #  PDV — Script de Build e Publicação Automática
 #  Uso: .\build.ps1 -Version "1.0.8"
 # ============================================================
@@ -9,8 +9,8 @@ param(
 
 $PYTHON    = "C:\Users\escri\AppData\Local\Programs\Python\Python311\python.exe"
 $ISCC      = "C:\Users\escri\AppData\Local\Programs\Inno Setup 6\ISCC.exe"
-$REPO      = "PaoCariocaPdv/pdv-app"
-$EXE_PATH  = "dist\PDV.exe"
+$REPO      = "paescarioca26-png/pdv-app"
+$EXE_PATH  = "dist\PDV\PDV.exe"
 $INSTALLER = "installer\PDV_Setup_v$Version.exe"
 $SPEC_FILE = "pdv.spec"
 $ISS_FILE  = "pdv_installer.iss"
@@ -43,7 +43,7 @@ Write-Host "      Limpo." -ForegroundColor Green
 
 # ── 3. Gera o .exe com PyInstaller ───────────────────────────
 Write-Host "[3/5] Gerando PDV.exe com PyInstaller..." -ForegroundColor Yellow
-& $PYTHON -m PyInstaller $SPEC_FILE --clean
+& $PYTHON -m PyInstaller $SPEC_FILE --clean -y --workpath "$env:TEMP\pdv_pyi_build"
 if ($LASTEXITCODE -ne 0) {
     Write-Host "ERRO: PyInstaller falhou!" -ForegroundColor Red
     exit 1

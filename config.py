@@ -5,10 +5,10 @@ Configurações globais do aplicativo — Sistema de Cores e Tipografia Padroniz
 
 # Informações do App
 APP_NAME = "PDV - Caixa Pães Carioca"
-APP_VERSION = "1.0.22"
+APP_VERSION = "1.0.42"
 
 # GitHub — usado pelo auto-updater
-GITHUB_USER = "PaoCariocaPdv"
+GITHUB_USER = "paescarioca26-png"
 GITHUB_REPO = "pdv-app"
 
 # Dimensões da Janela
@@ -35,7 +35,7 @@ COLORS = {
     "highlight": "#D97706",             # Destaque (detalhes e promoções)
 
     # ── Base ──────────────────────────────────────────────────────────────
-    "bg_screen": "#F3F5F9",             # Fundo da tela
+    "bg_screen": "#F6F4ED",             # Fundo da tela
     "card_bg": "#FFFFFF",               # Cards e painéis
     "border": "#DDE3EC",                # Bordas
     "text_primary": "#0F1A2E",          # Texto principal
@@ -63,7 +63,7 @@ COLORS = {
     "status_info_text": "#0E7490",
 
     # ── Compatibilidade Retroativa ─────────────────────────────────────────
-    "bg_primary": "#F3F5F9",            # Mapeia para o novo fundo da tela
+    "bg_primary": "#F6F4ED",            # Mapeia para o novo fundo da tela
     "bg_secondary": "#FFFFFF",          # Mapeia para fundo de cards
     "bg_sidebar": "#0B1B33",            # Menu lateral
     "sidebar_text_hover": "#FFFFFF",

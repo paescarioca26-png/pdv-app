@@ -32,6 +32,9 @@ import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageTk, ImageFilter
 
 from data.gaveta_db import get_movimentacoes, add_movimentacao, remover_movimentacao
+from components.page_header import HEADER_STYLE, get_header_font, StandardBackButton
+from pages.fechar_caixa import show_rounded_confirm_modal
+from pages.cadastro_produtos import _LayeredPopupShadow, _clip_popup_rounded, _set_win32_owner as _cp_set_owner
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -41,9 +44,9 @@ from data.gaveta_db import get_movimentacoes, add_movimentacao, remover_moviment
 ICONS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "icons")
 
 _C = {
-    "page_bg":       "#FFFFFF",
-    "bar_bg":        "#FFFFFF",
-    "bar_border":    "#E0E0E0",
+    "page_bg":       "#F6F4ED",
+    "bar_bg":        HEADER_STYLE["bg"],
+    "bar_border":    HEADER_STYLE["divider"],
     "text_dark":     "#1E293B",
     "text_muted":    "#64748B",
     "text_light":    "#94A3B8",
@@ -54,8 +57,8 @@ _C = {
     "red_sangria":   "#E53935",
     "green_reforco": "#43A047",
     "input_border":  "#CCCCCC",
-    "divider":       "#E0E0E0",
-    "row_hover":     "#F8FAFC",
+    "divider":       "#E2DDD3",
+    "row_hover":     "#EFECE3",
 }
 
 
@@ -74,140 +77,170 @@ def _get_font(size, weight="normal"):
     return ("Roboto", size, weight) if weight != "normal" else ("Roboto", size)
 
 
+_GAVETA_PIL_CACHE: dict[tuple, Image.Image] = {}
+_TOP_SHADOW_STRIP_CACHE: dict[int, Image.Image] = {}
+
+
 def _load_icon(filename: str, size=None):
-    """Carrega o ícone PNG oficial de assets/icons ou retorna None."""
-    path = os.path.join(ICONS_DIR, filename)
-    if os.path.exists(path):
-        try:
-            im = Image.open(path).convert("RGBA")
-            if size:
-                im = im.resize(size, Image.Resampling.LANCZOS)
-            return ImageTk.PhotoImage(im)
-        except Exception:
-            pass
-    return None
+    """Carrega o ícone PNG oficial de assets/icons com cache PIL."""
+    key = ("icon", filename, tuple(size) if size else None)
+    pil_im = _GAVETA_PIL_CACHE.get(key)
+    if pil_im is None:
+        path = os.path.join(ICONS_DIR, filename)
+        if os.path.exists(path):
+            try:
+                pil_im = Image.open(path).convert("RGBA")
+                if size:
+                    pil_im = pil_im.resize(size, Image.Resampling.BILINEAR)
+                _GAVETA_PIL_CACHE[key] = pil_im
+            except Exception:
+                return None
+    return ImageTk.PhotoImage(pil_im) if pil_im is not None else None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Geradores de Ícones Vetoriais em Alta Resolução (Supersampling 4x)
+# Geradores de Ícones Vetoriais em Alta Resolução
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _make_chevron_left(size=(10, 14), color=(25, 118, 210, 255)):
-    scale = 4
-    W, H = size[0] * scale, size[1] * scale
-    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    w_line = max(2, int(0.22 * W))
-    pts = [
-        (int(0.80 * W), int(0.14 * H)),
-        (int(0.20 * W), int(0.50 * H)),
-        (int(0.80 * W), int(0.86 * H))
-    ]
-    d.line([pts[0], pts[1]], fill=color, width=w_line)
-    d.line([pts[1], pts[2]], fill=color, width=w_line)
-    return ctk.CTkImage(light_image=im.resize(size, Image.Resampling.LANCZOS), size=size)
+    key = ("chev_left", size, color)
+    pil_im = _GAVETA_PIL_CACHE.get(key)
+    if pil_im is None:
+        scale = 2
+        W, H = size[0] * scale, size[1] * scale
+        im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        w_line = max(2, int(0.22 * W))
+        pts = [
+            (int(0.80 * W), int(0.14 * H)),
+            (int(0.20 * W), int(0.50 * H)),
+            (int(0.80 * W), int(0.86 * H))
+        ]
+        d.line([pts[0], pts[1]], fill=color, width=w_line)
+        d.line([pts[1], pts[2]], fill=color, width=w_line)
+        pil_im = im.resize(size, Image.Resampling.BILINEAR)
+        _GAVETA_PIL_CACHE[key] = pil_im
+    return ImageTk.PhotoImage(pil_im)
 
 
 def _make_exit_icon(size=(20, 20), color=(2, 136, 209, 255)):
     """Ícone de saída (caixa com seta à direita)."""
-    scale = 4
-    W, H = size[0] * scale, size[1] * scale
-    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    lw = max(2, int(W * 0.08))
-    # Caixa externa aberta ou com borda arredondada
-    d.rounded_rectangle([int(W * 0.08), int(H * 0.08), int(W * 0.92), int(H * 0.92)],
-                        radius=int(W * 0.14), outline=color, width=lw)
-    # Seta horizontal saindo para a direita
-    cy = H // 2
-    d.line([(int(W * 0.35), cy), (int(W * 0.72), cy)], fill=color, width=lw)
-    d.line([(int(W * 0.56), int(H * 0.35)), (int(W * 0.72), cy), (int(W * 0.56), int(H * 0.65))],
-           fill=color, width=lw, joint="curve")
-    return ctk.CTkImage(light_image=im.resize(size, Image.Resampling.LANCZOS), size=size)
+    key = ("exit", size, color)
+    pil_im = _GAVETA_PIL_CACHE.get(key)
+    if pil_im is None:
+        scale = 2
+        W, H = size[0] * scale, size[1] * scale
+        im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        lw = max(2, int(W * 0.08))
+        d.rounded_rectangle([int(W * 0.08), int(H * 0.08), int(W * 0.92), int(H * 0.92)],
+                            radius=int(W * 0.14), outline=color, width=lw)
+        cy = H // 2
+        d.line([(int(W * 0.35), cy), (int(W * 0.72), cy)], fill=color, width=lw)
+        d.line([(int(W * 0.56), int(H * 0.35)), (int(W * 0.72), cy), (int(W * 0.56), int(H * 0.65))],
+               fill=color, width=lw, joint="curve")
+        pil_im = im.resize(size, Image.Resampling.BILINEAR)
+        _GAVETA_PIL_CACHE[key] = pil_im
+    return ImageTk.PhotoImage(pil_im)
 
 
 def _make_tab_dollar(is_sangria=True, size=(16, 16)):
     """Ícone vetorial para a aba Sangria (vermelho com barra) ou Reforço (verde puro)."""
-    from PIL import ImageFont
-    scale = 4
-    S = size[0] * scale
-    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    color = (229, 57, 53, 255) if is_sangria else (67, 160, 71, 255)
+    key = ("tab_dollar", bool(is_sangria), size)
+    pil_im = _GAVETA_PIL_CACHE.get(key)
+    if pil_im is None:
+        from PIL import ImageFont
+        scale = 2
+        S = size[0] * scale
+        im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        color = (229, 57, 53, 255) if is_sangria else (67, 160, 71, 255)
 
-    font_path = r"C:\Windows\Fonts\arialbd.ttf"
-    font = None
-    if os.path.exists(font_path):
-        try:
-            font = ImageFont.truetype(font_path, int(S * 0.95))
-        except Exception:
-            pass
+        font_path = r"C:\Windows\Fonts\arialbd.ttf"
+        font = None
+        if os.path.exists(font_path):
+            try:
+                font = ImageFont.truetype(font_path, int(S * 0.95))
+            except Exception:
+                pass
 
-    if font:
-        bbox = d.textbbox((0, 0), "$", font=font)
-        tw = bbox[2] - bbox[0]
-        th = bbox[3] - bbox[1]
-        tx = (S - tw) // 2 - bbox[0]
-        ty = (S - th) // 2 - bbox[1] - int(S * 0.02)
-        d.text((tx, ty), "$", fill=color, font=font)
-    else:
-        cx, cy = S // 2, S // 2
-        lw = max(2, int(S * 0.09))
-        d.line([(cx, int(S * 0.1)), (cx, int(S * 0.9))], fill=color, width=lw)
-        d.arc([int(S * 0.25), int(S * 0.15), int(S * 0.75), int(S * 0.55)], 90, 270, fill=color, width=lw)
-        d.arc([int(S * 0.25), int(S * 0.45), int(S * 0.75), int(S * 0.85)], 270, 90, fill=color, width=lw)
+        if font:
+            bbox = d.textbbox((0, 0), "$", font=font)
+            tw = bbox[2] - bbox[0]
+            th = bbox[3] - bbox[1]
+            tx = (S - tw) // 2 - bbox[0]
+            ty = (S - th) // 2 - bbox[1] - int(S * 0.02)
+            d.text((tx, ty), "$", fill=color, font=font)
+        else:
+            cx, cy = S // 2, S // 2
+            lw = max(2, int(S * 0.09))
+            d.line([(cx, int(S * 0.1)), (cx, int(S * 0.9))], fill=color, width=lw)
+            d.arc([int(S * 0.25), int(S * 0.15), int(S * 0.75), int(S * 0.55)], 90, 270, fill=color, width=lw)
+            d.arc([int(S * 0.25), int(S * 0.45), int(S * 0.75), int(S * 0.85)], 270, 90, fill=color, width=lw)
 
-    if is_sangria:
-        sw = max(2, int(S * 0.075))
-        d.line([(int(S * 0.74), int(S * 0.14)), (int(S * 0.26), int(S * 0.86))], fill=color, width=sw)
+        if is_sangria:
+            sw = max(2, int(S * 0.075))
+            d.line([(int(S * 0.74), int(S * 0.14)), (int(S * 0.26), int(S * 0.86))], fill=color, width=sw)
 
-    return ctk.CTkImage(light_image=im.resize(size, Image.Resampling.LANCZOS), size=size)
+        pil_im = im.resize(size, Image.Resampling.BILINEAR)
+        _GAVETA_PIL_CACHE[key] = pil_im
+    return ImageTk.PhotoImage(pil_im)
 
 
 def _make_clock_icon(size=(18, 18), color=(100, 116, 139, 255)):
     """Ícone vetorial de relógio para o Histórico."""
-    scale = 4
-    S = size[0] * scale
-    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    pad = int(S * 0.08)
-    lw = max(2, int(S * 0.08))
-    d.ellipse([pad, pad, S - pad, S - pad], outline=color, width=lw)
-    cx, cy = S // 2, S // 2
-    d.line([(cx, cy), (cx, int(S * 0.22))], fill=color, width=lw)
-    d.line([(cx, cy), (int(S * 0.74), cy)], fill=color, width=lw)
-    dot_r = int(lw * 0.7)
-    d.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=color)
-    return ctk.CTkImage(light_image=im.resize(size, Image.Resampling.LANCZOS), size=size)
+    key = ("clock", size, color)
+    pil_im = _GAVETA_PIL_CACHE.get(key)
+    if pil_im is None:
+        scale = 2
+        S = size[0] * scale
+        im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        pad = int(S * 0.08)
+        lw = max(2, int(S * 0.08))
+        d.ellipse([pad, pad, S - pad, S - pad], outline=color, width=lw)
+        cx, cy = S // 2, S // 2
+        d.line([(cx, cy), (cx, int(S * 0.22))], fill=color, width=lw)
+        d.line([(cx, cy), (int(S * 0.74), cy)], fill=color, width=lw)
+        dot_r = int(lw * 0.7)
+        d.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=color)
+        pil_im = im.resize(size, Image.Resampling.BILINEAR)
+        _GAVETA_PIL_CACHE[key] = pil_im
+    return ImageTk.PhotoImage(pil_im)
 
 
 def _make_pencil_icon(size=(18, 18), color=(117, 117, 117, 255)):
     """Ícone de lápis de edição para o campo de Observação fiel ao ConnectPlug."""
-    path = os.path.join(ICONS_DIR, "pencil_gray.png")
-    if os.path.exists(path):
-        try:
-            im = Image.open(path).convert("RGBA")
-            return ctk.CTkImage(light_image=im.resize(size, Image.Resampling.LANCZOS), size=size)
-        except Exception:
-            pass
-    scale = 4
-    S = size[0] * scale
-    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    lw = max(2, int(S * 0.11))
-    d.line([(int(S * 0.26), int(S * 0.74)), (int(S * 0.74), int(S * 0.26))], fill=color, width=lw)
-    d.polygon([(int(S * 0.16), int(S * 0.84)), (int(S * 0.32), int(S * 0.82)), (int(S * 0.18), int(S * 0.68))], fill=color)
-    return ctk.CTkImage(light_image=im.resize(size, Image.Resampling.LANCZOS), size=size)
+    key = ("pencil", size, color)
+    pil_im = _GAVETA_PIL_CACHE.get(key)
+    if pil_im is None:
+        path = os.path.join(ICONS_DIR, "pencil_gray.png")
+        if os.path.exists(path):
+            try:
+                pil_im = Image.open(path).convert("RGBA").resize(size, Image.Resampling.BILINEAR)
+            except Exception:
+                pil_im = None
+        if pil_im is None:
+            scale = 2
+            S = size[0] * scale
+            im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+            d = ImageDraw.Draw(im)
+            lw = max(2, int(S * 0.11))
+            d.line([(int(S * 0.26), int(S * 0.74)), (int(S * 0.74), int(S * 0.26))], fill=color, width=lw)
+            d.polygon([(int(S * 0.16), int(S * 0.84)), (int(S * 0.32), int(S * 0.82)), (int(S * 0.18), int(S * 0.68))], fill=color)
+            pil_im = im.resize(size, Image.Resampling.BILINEAR)
+        _GAVETA_PIL_CACHE[key] = pil_im
+    return ImageTk.PhotoImage(pil_im)
 
 
 def _make_top_shadow_image(width, height=18):
-    """Gradiente vertical de sombra suave para o topo da coluna direita (#000000 → transparente)."""
-    im = Image.new("RGBA", (max(1, width), height), (0, 0, 0, 0))
-    for y in range(height):
-        alpha = int(28 * (1.0 - y / height) ** 1.6)
-        for x in range(max(1, width)):
-            im.putpixel((x, y), (0, 0, 0, alpha))
-    return ImageTk.PhotoImage(im)
+    """Gradiente vertical de sombra suave sem loop por pixel O(w*h)."""
+    strip = _TOP_SHADOW_STRIP_CACHE.get(height)
+    if strip is None:
+        strip = Image.new("RGBA", (1, height), (0, 0, 0, 0))
+        strip.putdata([(0, 0, 0, int(28 * (1.0 - y / height) ** 1.6)) for y in range(height)])
+        _TOP_SHADOW_STRIP_CACHE[height] = strip
+    return ImageTk.PhotoImage(strip.resize((max(1, int(width)), height), Image.Resampling.NEAREST))
 
 
 class _DottedLine(tk.Canvas):
@@ -460,13 +493,15 @@ def _create_floating_card_shadow_image(card_w, card_h, pad_x=6, pad_top=2, pad_b
 # Classe Principal da Página Gaveta
 # ─────────────────────────────────────────────────────────────────────────────
 
-class GavetaPage(ctk.CTkFrame):
+class GavetaPage(tk.Frame):
     """
     Página do PDV para controle da Gaveta: Sangria, Reforço e Histórico.
     """
 
     def __init__(self, parent, navigate_callback=None, app=None, **kwargs):
-        super().__init__(parent, fg_color=_C["page_bg"], corner_radius=0, **kwargs)
+        kwargs.pop("corner_radius", None)
+        kwargs.pop("fg_color", None)
+        super().__init__(parent, bg=_C["page_bg"], bd=0, highlightthickness=0, **kwargs)
         self._nav = navigate_callback or (lambda _: None)
         self._app = app
         self._active_tab = "sangria"  # "sangria" ou "reforco"
@@ -532,91 +567,51 @@ class GavetaPage(ctk.CTkFrame):
     # ── 1. Barra Superior ────────────────────────────────────────────────────
 
     def _build_top_bar(self):
-        bar = tk.Frame(self, bg=_C["bar_bg"], height=48)
+        h_bg = HEADER_STYLE["bg"]
+        bar = tk.Frame(self, bg=h_bg, height=HEADER_STYLE["height"])
         bar.pack(side="top", fill="x")
         bar.pack_propagate(False)
 
-        # Botão VOLTAR (SHIFT + ESC)
-        self.btn_voltar = tk.Frame(bar, bg=_C["bar_bg"], cursor="hand2")
-        self.btn_voltar.pack(side="left", padx=(14, 16), fill="y")
-
-        lbl_arr = tk.Label(
-            self.btn_voltar,
-            image=self._ico_chevron,
-            bg=_C["bar_bg"],
-            bd=0,
-        )
-        lbl_arr.pack(side="left", padx=(0, 10))
-
-        txt_box = tk.Frame(self.btn_voltar, bg=_C["bar_bg"])
-        txt_box.pack(side="left", fill="y", pady=6)
-
-        lbl_v = tk.Label(
-            txt_box,
-            text="VOLTAR",
-            font=_get_font(10.5, "bold"),
-            fg="#424242",
-            bg=_C["bar_bg"],
-            bd=0,
-            anchor="w",
-        )
-        lbl_v.pack(side="top", fill="x")
-
-        lbl_sc = tk.Label(
-            txt_box,
-            text="(SHIFT + ESC)",
-            font=_get_font(8),
-            fg="#757575",
-            bg=_C["bar_bg"],
-            bd=0,
-            anchor="w",
-        )
-        lbl_sc.pack(side="top", fill="x")
-
-        for w in (self.btn_voltar, lbl_arr, txt_box, lbl_v, lbl_sc):
-            w.bind("<Button-1>", lambda _: self._on_voltar())
-            w.bind("<Enter>", lambda _: [self.btn_voltar.configure(bg="#F1F5F9"), lbl_arr.configure(bg="#F1F5F9"), txt_box.configure(bg="#F1F5F9"), lbl_v.configure(bg="#F1F5F9"), lbl_sc.configure(bg="#F1F5F9")])
-            w.bind("<Leave>", lambda _: [self.btn_voltar.configure(bg=_C["bar_bg"]), lbl_arr.configure(bg=_C["bar_bg"]), txt_box.configure(bg=_C["bar_bg"]), lbl_v.configure(bg=_C["bar_bg"]), lbl_sc.configure(bg=_C["bar_bg"])])
-
-        # Divisor vertical sutil
-        tk.Frame(bar, bg=_C["divider"], width=1).pack(side="left", fill="y", pady=8)
+        # Botão < VOLTAR (SHIFT + ESC) padrão
+        self.btn_voltar = StandardBackButton(bar, command=self._on_voltar)
+        self.btn_voltar.pack(side="left", fill="y")
 
         # Identificador do Vendedor ativo logo após o divisor (somente exibição; alteração apenas na Home)
-        self.btn_vendedor = tk.Frame(bar, bg=_C["bar_bg"])
-        self.btn_vendedor.pack(side="left", padx=(18, 0), fill="y")
+        self.btn_vendedor = tk.Frame(bar, bg=h_bg)
+        self.btn_vendedor.pack(side="left", padx=(20, 0), fill="y")
 
         lbl_v_ico = tk.Label(
             self.btn_vendedor,
             image=self._ico_person_vendedor,
-            bg=_C["bar_bg"],
+            bg=h_bg,
             bd=0
         )
-        lbl_v_ico.pack(side="left", padx=(0, 6), pady=14)
+        lbl_v_ico.pack(side="left", padx=(0, 8), pady=18)
 
         self.lbl_vendedor_nome = tk.Label(
             self.btn_vendedor,
             text=self.vendedor_nome,
-            font=_get_font(10),
-            fg="#424242",
-            bg=_C["bar_bg"],
+            font=get_header_font(10.5, "semibold"),
+            fg=HEADER_STYLE["title_fg"],
+            bg=h_bg,
             bd=0,
         )
-        self.lbl_vendedor_nome.pack(side="left", pady=14)
+        self.lbl_vendedor_nome.pack(side="left", pady=18)
 
-        # Botão de Sair / Fechar à direita
-        btn_exit = ctk.CTkButton(
+        # Botão de Sair / Fechar à direita (tk nativo leve)
+        btn_exit = tk.Label(
             bar,
             image=self._img_exit,
-            text="",
-            width=32,
-            height=32,
-            fg_color="transparent",
-            hover_color="#F1F5F9",
-            corner_radius=4,
-            command=self._on_fechar_caixa,
-            cursor="hand2"
+            bg=h_bg,
+            bd=0,
+            width=34,
+            height=34,
+            cursor="hand2",
         )
         btn_exit.pack(side="right", padx=16)
+        btn_exit.bind("<Enter>", lambda _e: btn_exit.configure(bg=HEADER_STYLE["back_hover"]))
+        btn_exit.bind("<Leave>", lambda _e: btn_exit.configure(bg=h_bg))
+        btn_exit.bind("<Button-1>", lambda _e: self._on_fechar_caixa())
 
         # Tooltip oficial: Fechar caixa (CTRL + F12)
         self._tip_exit = PDVToolTip(
@@ -627,7 +622,7 @@ class GavetaPage(ctk.CTkFrame):
         )
 
         # Linha divisória horizontal inferior do topo
-        div_top = tk.Frame(self, bg=_C["bar_border"], height=1)
+        div_top = tk.Frame(self, bg=HEADER_STYLE["divider"], height=1)
         div_top.pack(side="top", fill="x")
 
     def _on_voltar(self):
@@ -637,13 +632,11 @@ class GavetaPage(ctk.CTkFrame):
         self._nav(target)
 
     def _on_fechar_caixa(self):
-        """Leva para a página de fechar caixa / login."""
+        """Leva para a página de fechamento de caixa."""
         self._close_dropdown()
         if hasattr(self, "_tip_exit") and self._tip_exit:
             self._tip_exit.hide()
-        if self._app and hasattr(self._app, "_show_login"):
-            self._app._show_login()
-        elif self._app and hasattr(self._app, "navigate"):
+        if self._app and hasattr(self._app, "navigate"):
             self._app.navigate("fechar_caixa")
         elif callable(self._nav):
             self._nav("fechar_caixa")
@@ -683,13 +676,11 @@ class GavetaPage(ctk.CTkFrame):
         self.tab_sangria_btn = tk.Frame(self.tab_bar, bg=_C["page_bg"], cursor="hand2")
         self.tab_sangria_btn.place(relx=0.0, y=0, relwidth=0.5, relheight=1.0)
 
-        self.tab_sangria_icon = ctk.CTkLabel(
+        self.tab_sangria_icon = tk.Label(
             self.tab_sangria_btn,
             image=self._img_tab_sangria,
-            text="",
-            width=16,
-            height=16,
-            fg_color="transparent"
+            bg=_C["page_bg"],
+            bd=0,
         )
         self.tab_sangria_icon.pack(side="top", pady=(8, 2))
 
@@ -710,13 +701,11 @@ class GavetaPage(ctk.CTkFrame):
         self.tab_reforco_btn = tk.Frame(self.tab_bar, bg=_C["page_bg"], cursor="hand2")
         self.tab_reforco_btn.place(relx=0.5, y=0, relwidth=0.5, relheight=1.0)
 
-        self.tab_reforco_icon = ctk.CTkLabel(
+        self.tab_reforco_icon = tk.Label(
             self.tab_reforco_btn,
             image=self._img_tab_reforco,
-            text="",
-            width=16,
-            height=16,
-            fg_color="transparent"
+            bg=_C["page_bg"],
+            bd=0,
         )
         self.tab_reforco_icon.pack(side="top", pady=(8, 2))
 
@@ -894,13 +883,11 @@ class GavetaPage(ctk.CTkFrame):
         )
         self.entry_obs.pack(side="left", fill="x", expand=True)
 
-        self.lbl_pencil = ctk.CTkLabel(
+        self.lbl_pencil = tk.Label(
             box_obs_row,
             image=self._img_pencil,
-            text="",
-            width=18,
-            height=18,
-            fg_color="transparent"
+            bg=_C["page_bg"],
+            bd=0,
         )
         self.lbl_pencil.pack(side="right")
 
@@ -911,20 +898,22 @@ class GavetaPage(ctk.CTkFrame):
         line_obs = tk.Frame(box_obs, bg="#BDBDBD", height=1)
         line_obs.pack(side="top", fill="x", pady=(4, 0))
 
-        # ── Linha 4: Botão de Ação (CONFIRMAR SANGRIA / REFORÇO) ─────────────
-        self.btn_confirmar = ctk.CTkButton(
+        # ── Linha 4: Botão de Ação (CONFIRMAR SANGRIA / REFORÇO) em tk nativo ──
+        btn_conf = tk.Label(
             self.form_box,
             text="CONFIRMAR SANGRIA",
             font=_get_font(10.5, "bold"),
-            fg_color="#4CAF50",
-            hover_color="#43A047",
-            text_color="#FFFFFF",
-            corner_radius=3,
-            height=44,
-            command=self._on_confirmar,
-            cursor="hand2"
+            fg="#FFFFFF",
+            bg="#4CAF50",
+            height=2,
+            bd=0,
+            cursor="hand2",
         )
-        self.btn_confirmar.pack(side="top", fill="x", pady=(22, 0))
+        btn_conf.pack(side="top", fill="x", ipady=4, pady=(22, 0))
+        btn_conf.bind("<Enter>", lambda _e: btn_conf.configure(bg="#43A047"))
+        btn_conf.bind("<Leave>", lambda _e: btn_conf.configure(bg="#4CAF50"))
+        btn_conf.bind("<Button-1>", lambda _e: self._on_confirmar())
+        self.btn_confirmar = btn_conf
         self._update_conta_selector_state()
 
     def _update_conta_selector_state(self):
@@ -968,6 +957,13 @@ class GavetaPage(ctk.CTkFrame):
                 pass
             self._poll_timer = None
 
+        if hasattr(self, "_active_dropdown_sh") and self._active_dropdown_sh:
+            try:
+                self._active_dropdown_sh.destroy()
+            except Exception:
+                pass
+            self._active_dropdown_sh = None
+
         if hasattr(self, "_active_dropdown") and self._active_dropdown:
             try:
                 if self._active_dropdown.winfo_exists():
@@ -1010,22 +1006,40 @@ class GavetaPage(ctk.CTkFrame):
         except Exception:
             pass
 
+    def _create_popup_card_win(self, card_w: int, card_h: int, win_x: int, win_y: int, radius: int = 10, bg_card: str = "#FFFFFF", border_hex: str = "#DDD8CE"):
+        """Cria Toplevel arredondado com sombra alfa em camadas (sem caixa branca opaca ao redor)."""
+        root_win = self.winfo_toplevel()
+        top = tk.Toplevel(self)
+        top.withdraw()
+        top.overrideredirect(True)
+        top.configure(bg=border_hex)
+        _cp_set_owner(top, root_win)
+        sh_mgr = _LayeredPopupShadow(top, root_win)
+
+        inner = tk.Frame(top, bg=bg_card, bd=0, highlightthickness=0)
+        inner.pack(fill="both", expand=True, padx=1, pady=1)
+
+        top.geometry(f"{card_w}x{card_h}+{win_x}+{win_y}")
+        top.update_idletasks()
+        _clip_popup_rounded(top, card_w, card_h, radius=radius)
+        sh_mgr.update(win_x, win_y, card_w, card_h, radius=radius)
+        top.deiconify()
+        try:
+            top.lift(sh_mgr._sh_win if sh_mgr._sh_win is not None else root_win)
+        except Exception:
+            top.lift()
+
+        self._active_dropdown = top
+        self._active_dropdown_sh = sh_mgr
+        return top, inner, root_win
+
     def _show_custom_dropdown(self, anchor_widget, options, callback, width=None, y_offset_widget=None):
-        """Abre o menu dropdown moderno com a sombra suave oficial do app e sem bordas."""
-        # Se clicar no mesmo widget enquanto já estiver aberto, apenas fecha (comportamento de toggle)
+        """Abre o menu dropdown moderno arredondado com sombra alfa suave."""
         if hasattr(self, "_active_dropdown") and self._active_dropdown:
             is_same = getattr(self, "_active_dropdown_anchor", None) == anchor_widget
             self._close_dropdown()
             if is_same:
                 return
-
-        root_win = self.winfo_toplevel()
-        top = tk.Toplevel(self)
-        top.overrideredirect(True)
-        top.attributes("-topmost", True)
-        top.configure(bg="#FFFFFF")
-        self._active_dropdown = top
-        self._active_dropdown_anchor = anchor_widget
 
         self.update_idletasks()
         anchor_widget.update_idletasks()
@@ -1034,11 +1048,10 @@ class GavetaPage(ctk.CTkFrame):
         ref_y_w.update_idletasks()
 
         item_height = 46
-        pad_y_inner = 2
+        pad_y_inner = 4
         max_visible = 6
         needs_scroll = len(options) > max_visible
 
-        # Dimensionamento inteligente da largura para acomodar textos longos sem truncamento
         try:
             test_font = tkfont.Font(family="Segoe UI", size=11)
             max_text_w = max(test_font.measure(opt) for opt in options) if options else 100
@@ -1055,34 +1068,12 @@ class GavetaPage(ctk.CTkFrame):
         else:
             card_h = len(options) * item_height + pad_y_inner * 2
 
-        PAD_X = 6
-        PAD_TOP = 2
-        PAD_BOT = 7
-        CANVAS_W = card_w + 2 * PAD_X
-        CANVAS_H = card_h + PAD_TOP + PAD_BOT
+        win_x = anchor_widget.winfo_rootx()
+        win_y = ref_y_w.winfo_rooty() + ref_y_w.winfo_height() + 3
 
-        win_x = anchor_widget.winfo_rootx() - PAD_X
-        win_y = ref_y_w.winfo_rooty() + ref_y_w.winfo_height() - PAD_TOP + 1
-        top.geometry(f"{CANVAS_W}x{CANVAS_H}+{win_x}+{win_y}")
-
-        # Gera a imagem de sombra suave oficial para efeito de elevação flutuante sem borda
-        self._dropdown_shadow_img = _create_floating_card_shadow_image(
-            card_w=card_w,
-            card_h=card_h,
-            pad_x=PAD_X,
-            pad_top=PAD_TOP,
-            pad_bot=PAD_BOT,
-            radius=3,
-            alpha=40
-        )
-
-        canv = tk.Canvas(top, bg="#FFFFFF", width=CANVAS_W, height=CANVAS_H, bd=0, highlightthickness=0)
-        canv.pack(fill="both", expand=True)
-        canv.create_image(0, 0, anchor="nw", image=self._dropdown_shadow_img)
-
-        # Card interno 100% branco sem bordas encaixado na sombra
-        inner = tk.Frame(canv, bg="#FFFFFF", bd=0, highlightthickness=0)
-        canv.create_window(PAD_X, PAD_TOP, anchor="nw", window=inner, width=card_w, height=card_h)
+        top, inner, root_win = self._create_popup_card_win(card_w, card_h, win_x, win_y, radius=10)
+        self._active_dropdown_anchor = anchor_widget
+        canv = inner
 
         if needs_scroll:
             sb_w = 16
@@ -1420,183 +1411,31 @@ class GavetaPage(ctk.CTkFrame):
         self._show_confirm_dialog(tipo, val, conta, operacao, obs)
 
     def _show_confirm_dialog(self, tipo: str, val: float, conta: str, operacao: str, obs: str):
-        """Exibe o popup de confirmação 100% dentro do aplicativo (in-app modal)."""
+        """Exibe o popup de confirmação arredondado em card creme."""
         root_win = self._app or self.winfo_toplevel()
-        root_win.update_idletasks()
-
-        rw = root_win.winfo_width()
-        rh = root_win.winfo_height()
-
-        # Se já houver overlay aberto, remove antes de criar outro
-        if hasattr(self, "_confirm_overlay") and self._confirm_overlay:
+        if hasattr(self, "_confirm_close") and callable(self._confirm_close):
             try:
-                self._confirm_overlay.destroy()
+                self._confirm_close()
             except Exception:
                 pass
-            self._confirm_overlay = None
 
-        # 1. Overlay container preenchendo 100% do aplicativo
-        overlay = tk.Frame(root_win)
-        overlay.place(x=0, y=0, relwidth=1.0, relheight=1.0)
-        overlay.lift()
-        self._confirm_overlay = overlay
-
-        # 2. Canvas para fundo escurecido semi-transparente realista
-        canv = tk.Canvas(overlay, highlightthickness=0, bd=0)
-        canv.place(x=0, y=0, relwidth=1.0, relheight=1.0)
-
-        try:
-            from PIL import ImageGrab
-            rx = root_win.winfo_rootx()
-            ry = root_win.winfo_rooty()
-            snap = ImageGrab.grab(bbox=(rx, ry, rx + rw, ry + rh))
-            dimmed = snap.point(lambda p: int(p * 0.45))
-            tk_scrim_img = ImageTk.PhotoImage(dimmed)
-            canv._scrim_ref = tk_scrim_img
-            canv.create_image(0, 0, anchor="nw", image=tk_scrim_img)
-        except Exception:
-            overlay.configure(bg="#1A2533")
-            canv.configure(bg="#1A2533")
-
-        # 3. Card do modal centralizado exatamente no meio do app
-        card_w = 420
-        card_h = 132
-
-        card = tk.Frame(overlay, bg="#FFFFFF", bd=0, highlightthickness=1, highlightbackground="#BDBDBD")
-        card.place(relx=0.5, rely=0.5, anchor="center", width=card_w, height=card_h)
-        card.lift()
-
-        # Texto de confirmação
         val_fmt = f"{val:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-        msg_text = f"Deseja confirmar a operação de {tipo} no valor\nde R$ {val_fmt}?"
+        msg_text = f"Deseja confirmar a operação de {tipo} no valor de R$ {val_fmt}?"
 
-        msg_box = tk.Frame(card, bg="#FFFFFF")
-        msg_box.pack(side="top", fill="both", expand=True, padx=22, pady=(18, 12))
-
-        lbl_msg = tk.Label(
-            msg_box,
-            text=msg_text,
-            font=_get_font(10.5, "normal"),
-            fg="#263238",
-            bg="#FFFFFF",
-            bd=0,
-            justify="left",
-            wraplength=card_w - 44,
-            anchor="w",
-        )
-        lbl_msg.pack(side="left", fill="both", expand=True)
-
-        # Linha divisória horizontal sutil
-        tk.Frame(card, bg="#E0E0E0", height=1).pack(side="top", fill="x")
-
-        # Barra de botões (50% / 50%)
-        btn_bar = tk.Frame(card, bg="#F5F5F5", height=48)
-        btn_bar.pack(side="bottom", fill="x")
-        btn_bar.pack_propagate(False)
-
-        def _fechar_dialog():
-            if hasattr(self, "_confirm_overlay") and self._confirm_overlay:
-                try:
-                    self._confirm_overlay.destroy()
-                except Exception:
-                    pass
-                self._confirm_overlay = None
+        def _on_close():
+            self._confirm_overlay = None
             try:
                 self.entry_valor.focus_set()
             except Exception:
                 pass
 
-        def _efetivar():
-            _fechar_dialog()
+        def _on_confirm():
+            self._confirm_overlay = None
             self._efetivar_movimentacao(tipo, val, conta, operacao, obs)
 
-        # Botão CANCELAR (ESC) - lado esquerdo
-        btn_cancel = tk.Frame(btn_bar, bg="#F5F5F5", cursor="hand2")
-        btn_cancel.place(relx=0.0, rely=0.0, relwidth=0.5, relheight=1.0)
-
-        box_cancel_txt = tk.Frame(btn_cancel, bg="#F5F5F5")
-        box_cancel_txt.place(relx=0.5, rely=0.5, anchor="center")
-
-        lbl_c_main = tk.Label(
-            box_cancel_txt,
-            text="CANCELAR",
-            font=_get_font(10, "normal"),
-            fg="#424242",
-            bg="#F5F5F5",
-            bd=0
-        )
-        lbl_c_main.pack(side="left", padx=(0, 4))
-
-        lbl_c_esc = tk.Label(
-            box_cancel_txt,
-            text="(ESC)",
-            font=_get_font(8.5, "normal"),
-            fg="#757575",
-            bg="#F5F5F5",
-            bd=0
-        )
-        lbl_c_esc.pack(side="left")
-
-        for w in (btn_cancel, box_cancel_txt, lbl_c_main, lbl_c_esc):
-            w.bind("<Button-1>", lambda _: _fechar_dialog())
-            w.bind("<Enter>", lambda _: [btn_cancel.configure(bg="#EEEEEE"), box_cancel_txt.configure(bg="#EEEEEE"), lbl_c_main.configure(bg="#EEEEEE"), lbl_c_esc.configure(bg="#EEEEEE")])
-            w.bind("<Leave>", lambda _: [btn_cancel.configure(bg="#F5F5F5"), box_cancel_txt.configure(bg="#F5F5F5"), lbl_c_main.configure(bg="#F5F5F5"), lbl_c_esc.configure(bg="#F5F5F5")])
-
-        # Divisor vertical entre os botões
-        tk.Frame(btn_bar, bg="#E0E0E0", width=1).place(relx=0.5, rely=0.0, relheight=1.0)
-
-        # Botão CONFIRMAR (ENTER) - lado direito (verde)
-        btn_conf = tk.Frame(btn_bar, bg="#4CAF50", cursor="hand2")
-        btn_conf.place(relx=0.5, rely=0.0, relwidth=0.5, relheight=1.0)
-
-        box_conf_txt = tk.Frame(btn_conf, bg="#4CAF50")
-        box_conf_txt.place(relx=0.5, rely=0.5, anchor="center")
-
-        lbl_conf_main = tk.Label(
-            box_conf_txt,
-            text="CONFIRMAR",
-            font=_get_font(10.5, "bold"),
-            fg="#FFFFFF",
-            bg="#4CAF50",
-            bd=0
-        )
-        lbl_conf_main.pack(side="left", padx=(0, 4))
-
-        lbl_conf_ent = tk.Label(
-            box_conf_txt,
-            text="(ENTER)",
-            font=_get_font(8.5, "normal"),
-            fg="#E8F5E9",
-            bg="#4CAF50",
-            bd=0
-        )
-        lbl_conf_ent.pack(side="left")
-
-        for w in (btn_conf, box_conf_txt, lbl_conf_main, lbl_conf_ent):
-            w.bind("<Button-1>", lambda _: _efetivar())
-            w.bind("<Enter>", lambda _: [btn_conf.configure(bg="#43A047"), box_conf_txt.configure(bg="#43A047"), lbl_conf_main.configure(bg="#43A047"), lbl_conf_ent.configure(bg="#43A047")])
-            w.bind("<Leave>", lambda _: [btn_conf.configure(bg="#4CAF50"), box_conf_txt.configure(bg="#4CAF50"), lbl_conf_main.configure(bg="#4CAF50"), lbl_conf_ent.configure(bg="#4CAF50")])
-
-        # Atalhos de teclado no modal e clique fora
-        canv.bind("<Button-1>", lambda _: _fechar_dialog())
-        overlay.bind("<Button-1>", lambda _: _fechar_dialog())
-        card.bind("<Button-1>", lambda _: "break")
-        msg_box.bind("<Button-1>", lambda _: "break")
-        lbl_msg.bind("<Button-1>", lambda _: "break")
-
-        def _on_key(event):
-            if not (hasattr(self, "_confirm_overlay") and self._confirm_overlay):
-                return
-            if event.keysym == "Escape":
-                _fechar_dialog()
-                return "break"
-            if event.keysym == "Return":
-                _efetivar()
-                return "break"
-
-        overlay.bind_all("<Escape>", _on_key, add="+")
-        overlay.bind_all("<Return>", _on_key, add="+")
-        card.focus_set()
+        popup, close_fn = show_rounded_confirm_modal(root_win, msg_text, _on_confirm, on_close=_on_close)
+        self._confirm_overlay = popup
+        self._confirm_close = lambda: (close_fn(), setattr(self, "_confirm_overlay", None))
 
     def _efetivar_movimentacao(self, tipo: str, val: float, conta: str, operacao: str, obs: str):
         """Grava a movimentação validada e confirmada pelo usuário."""
@@ -1645,13 +1484,11 @@ class GavetaPage(ctk.CTkFrame):
         box_title = tk.Frame(self.hdr_hist, bg=_C["page_bg"])
         box_title.pack(side="left", padx=24, pady=14)
 
-        lbl_clk = ctk.CTkLabel(
+        lbl_clk = tk.Label(
             box_title,
             image=self._img_clock,
-            text="",
-            width=18,
-            height=18,
-            fg_color="transparent"
+            bg=_C["page_bg"],
+            bd=0,
         )
         lbl_clk.pack(side="left", padx=(0, 8))
 
@@ -1676,6 +1513,9 @@ class GavetaPage(ctk.CTkFrame):
             w = self._shadow_canvas.winfo_width()
             if w < 2:
                 return
+            if w == getattr(self, "_last_shadow_w", 0):
+                return
+            self._last_shadow_w = w
             self._shadow_img = _make_top_shadow_image(w, 16)
             self._shadow_canvas.delete("all")
             self._shadow_canvas.create_image(0, 0, anchor="nw", image=self._shadow_img)
@@ -1717,7 +1557,7 @@ class GavetaPage(ctk.CTkFrame):
             elif col_name == "Ações":
                 lbl_c.place(relx=0.92, rely=0.5, relwidth=rel_w, anchor="center")
 
-        tk.Frame(self.right_column, bg="#EAEAEA", height=1).pack(side="top", fill="x")
+        tk.Frame(self.right_column, bg=_C["divider"], height=1).pack(side="top", fill="x")
 
         # 3. Corpo da Tabela / Estado Vazio
         self.table_body = tk.Frame(self.right_column, bg=_C["page_bg"])
@@ -1893,7 +1733,7 @@ class GavetaPage(ctk.CTkFrame):
                 w.bind("<Enter>", _on_row_enter)
                 w.bind("<Leave>", _on_row_leave)
 
-            tk.Frame(scroll_frame, bg="#EAEAEA", height=1).pack(side="top", fill="x")
+            tk.Frame(scroll_frame, bg=_C["divider"], height=1).pack(side="top", fill="x")
 
     def _show_action_popup(self, anchor_widget, mov: dict):
         """Abre o popup flutuante de ações da linha (Imprimir Comprovante / Excluir)."""
@@ -1903,53 +1743,23 @@ class GavetaPage(ctk.CTkFrame):
             if is_same:
                 return
 
-        root_win = self.winfo_toplevel()
-        top = tk.Toplevel(self)
-        top.overrideredirect(True)
-        top.attributes("-topmost", True)
-        top.configure(bg="#FFFFFF")
-        self._active_dropdown = top
-        self._active_dropdown_anchor = anchor_widget
-
         self.update_idletasks()
         anchor_widget.update_idletasks()
 
-        card_w = 200
+        card_w = 204
         item_h = 38
-        card_h = item_h * 2 + 7
-
-        PAD_X = 6
-        PAD_TOP = 2
-        PAD_BOT = 7
-        CANVAS_W = card_w + 2 * PAD_X
-        CANVAS_H = card_h + PAD_TOP + PAD_BOT
+        card_h = item_h * 2 + 12
 
         ax = anchor_widget.winfo_rootx()
         ay = anchor_widget.winfo_rooty()
         aw = anchor_widget.winfo_width()
         ah = anchor_widget.winfo_height()
 
-        # Alinha à direita do botão 3 pontinhos para permanecer na tela
-        win_x = ax + aw - card_w - PAD_X
-        win_y = ay + ah - PAD_TOP + 2
-        top.geometry(f"{CANVAS_W}x{CANVAS_H}+{win_x}+{win_y}")
+        win_x = ax + aw - card_w
+        win_y = ay + ah + 3
 
-        self._action_popup_shadow_img = _create_floating_card_shadow_image(
-            card_w=card_w,
-            card_h=card_h,
-            pad_x=PAD_X,
-            pad_top=PAD_TOP,
-            pad_bot=PAD_BOT,
-            radius=4,
-            alpha=40
-        )
-
-        canv = tk.Canvas(top, bg="#FFFFFF", width=CANVAS_W, height=CANVAS_H, bd=0, highlightthickness=0)
-        canv.pack(fill="both", expand=True)
-        canv.create_image(0, 0, anchor="nw", image=self._action_popup_shadow_img)
-
-        inner = tk.Frame(canv, bg="#FFFFFF", bd=0, highlightthickness=0)
-        canv.create_window(PAD_X, PAD_TOP, anchor="nw", window=inner, width=card_w, height=card_h)
+        top, inner, root_win = self._create_popup_card_win(card_w, card_h, win_x, win_y, radius=10)
+        self._active_dropdown_anchor = anchor_widget
 
         items_container = tk.Frame(inner, bg="#FFFFFF", bd=0, highlightthickness=0)
         items_container.pack(fill="both", expand=True, pady=3)
@@ -2065,7 +1875,13 @@ class GavetaPage(ctk.CTkFrame):
         if getattr(self, "_active_dropdown", None):
             self._close_dropdown()
             closed = True
-        if getattr(self, "_confirm_overlay", None):
+        if getattr(self, "_confirm_close", None) and getattr(self, "_confirm_overlay", None):
+            try:
+                self._confirm_close()
+            except Exception:
+                pass
+            closed = True
+        elif getattr(self, "_confirm_overlay", None):
             try:
                 self._confirm_overlay.destroy()
             except Exception:
@@ -2073,3 +1889,16 @@ class GavetaPage(ctk.CTkFrame):
             self._confirm_overlay = None
             closed = True
         return closed
+
+    def handle_key(self, combo: str, keysym: str, event=None) -> str:
+        from data.atalhos_db import get_shortcut_keys, normalize_key_combo
+        if combo == "F2" or combo == normalize_key_combo(get_shortcut_keys("gaveta_confirmar")):
+            self._on_confirmar()
+            return "break"
+        if combo == "F3" or combo == normalize_key_combo(get_shortcut_keys("gaveta_sangria")):
+            self.set_tab("sangria")
+            return "break"
+        if combo == "F4" or combo == normalize_key_combo(get_shortcut_keys("gaveta_reforco")):
+            self.set_tab("reforco")
+            return "break"
+        return ""

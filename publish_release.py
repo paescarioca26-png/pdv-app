@@ -9,7 +9,7 @@ import json
 import urllib.request
 import urllib.error
 
-REPO = "PaoCariocaPdv/pdv-app"
+REPO = "paescarioca26-png/pdv-app"
 
 
 def get_token():
@@ -41,9 +41,13 @@ def main():
 
     version = sys.argv[1].lstrip("v")
     tag = f"v{version}"
-    exe_path = sys.argv[2] if len(sys.argv) > 2 else "dist/PDV.exe"
+    exe_path = sys.argv[2] if len(sys.argv) > 2 else "dist/PDV/PDV.exe"
+    if not os.path.exists(exe_path) and os.path.exists("dist/PDV.exe"):
+        exe_path = "dist/PDV.exe"
+    is_onedir = os.path.isdir(os.path.join(os.path.dirname(exe_path), "_internal"))
+    installer_path = f"installer/PDV_Setup_v{version}.exe"
 
-    if not os.path.exists(exe_path):
+    if not os.path.exists(exe_path) and not os.path.exists(installer_path):
         print(f"Erro: Arquivo {exe_path} não encontrado!")
         sys.exit(1)
 
@@ -83,10 +87,11 @@ def main():
         "name": f"PDV v{version}",
         "body": (
             f"Release v{version} — Pães Carioca PDV\n\n"
-            "- Nova Área Administrativa na barra lateral (Produtos, Categorias, Cupons e Clientes)\n"
-            "- Cadastro de Clientes Master-Detail com filtros avançados (Categoria, Situação, Limite a Prazo e Bairro/Cidade)\n"
-            "- Limite de compras a prazo e ativação/desativação de clientes no cadastro\n"
-            "- Nova página Resumo do Cliente com KPIs, filtros, recebimentos, histórico e exportação CSV"
+            "- Finanças: filtro por período no modal de Pagamento de Despesas, seletor de data para Boleto e Cartão à vista, colunas de Lançamento (data/hora) e Vencimento com detecção automática de Despesa Atrasada\n"
+            "- Central de Notificações no menu lateral com lembretes diários de clientes sem pedido hoje, clientes em atraso e despesas atrasadas\n"
+            "- Resumo do Fechamento de Caixa aprimorado com KPIs do turno e conferência completa por meio de pagamento\n"
+            "- Prazo de atraso por cliente (dias úteis ou corridos), destaque visual de clientes inadimplentes, cálculo semanal de cliente Frequente/Novo e aba Complemento em Configurações\n"
+            "- Central de Suporte Técnico redesenhada e melhorias de estabilidade e desempenho"
         ),
         "draft": False,
         "prerelease": False,
@@ -105,27 +110,28 @@ def main():
     upload_url_template = release["upload_url"]
     upload_url_base = upload_url_template.split("{")[0]
 
-    # 3. Faz upload do PDV.exe
-    file_size_mb = os.path.getsize(exe_path) / (1024 * 1024)
-    print(f"Fazendo upload do {exe_path} ({file_size_mb:.1f} MB)...")
-
-    with open(exe_path, "rb") as f:
-        file_bytes = f.read()
-
     upload_headers = dict(headers)
     upload_headers["Content-Type"] = "application/octet-stream"
 
-    asset_upload_url = f"{upload_url_base}?name=PDV.exe"
-    data, status = make_request(
-        asset_upload_url,
-        method="POST",
-        data=file_bytes,
-        headers=upload_headers
-    )
-    print(f"Upload do PDV.exe concluído com sucesso! (Status {status})")
+    # Em modo --onedir, o PDV.exe isolado depende de _internal\; envia apenas o instalador completo
+    # para evitar que PCs em versões --onefile antigas baixem um exe incompleto.
+    if not is_onedir and os.path.exists(exe_path):
+        file_size_mb = os.path.getsize(exe_path) / (1024 * 1024)
+        print(f"Fazendo upload do {exe_path} ({file_size_mb:.1f} MB)...")
+
+        with open(exe_path, "rb") as f:
+            file_bytes = f.read()
+
+        asset_upload_url = f"{upload_url_base}?name=PDV.exe"
+        data, status = make_request(
+            asset_upload_url,
+            method="POST",
+            data=file_bytes,
+            headers=upload_headers
+        )
+        print(f"Upload do PDV.exe concluído com sucesso! (Status {status})")
 
     # 4. Faz upload do Instalador se existir
-    installer_path = f"installer/PDV_Setup_v{version}.exe"
     if os.path.exists(installer_path):
         inst_size_mb = os.path.getsize(installer_path) / (1024 * 1024)
         print(f"Fazendo upload do {installer_path} ({inst_size_mb:.1f} MB)...")

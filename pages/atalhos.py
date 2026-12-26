@@ -31,6 +31,9 @@ from data.atalhos_db import (
     reset_to_defaults,
     register_listener,
 )
+from components.page_header import HEADER_STYLE, get_header_font, StandardBackButton
+from pages.area_admin import _make_box_img, _hex_to_rgba
+from pages.cadastro_produtos import _LayeredPopupShadow, _clip_popup_rounded
 
 
 def _set_win32_owner(child_window, parent_window):
@@ -113,30 +116,47 @@ def _make_chevron_icon(size=(9, 14), color=(25, 118, 210, 255), master=None):
     return ImageTk.PhotoImage(im.resize(size, Image.Resampling.LANCZOS), master=master)
 
 
-def _make_pencil_icon(size=(15, 15), color=(25, 118, 210, 255), master=None):
-    """Desenha ícone de lápis vetorial em alta definição (supersampled 8x)."""
+def _make_pencil_icon(size=(15, 15), color=(29, 99, 184, 255), master=None):
+    """Desenha ícone de lápis outline nítido em alta definição (supersampled 8x)."""
     scale = 8
     w, h = size[0] * scale, size[1] * scale
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    # Corpo inclinado do lápis (canto superior direito para inferior esquerdo)
-    d.polygon([
-        (int(w * 0.68), int(h * 0.14)),
-        (int(w * 0.86), int(h * 0.32)),
-        (int(w * 0.34), int(h * 0.84)),
-        (int(w * 0.16), int(h * 0.66)),
-    ], fill=color)
-    # Ponta triangular
-    d.polygon([
-        (int(w * 0.16), int(h * 0.66)),
-        (int(w * 0.34), int(h * 0.84)),
-        (int(w * 0.10), int(h * 0.90)),
-    ], fill=color)
-    # Corte fino separando a borracha no topo
-    d.line(
-        [(int(w * 0.60), int(h * 0.22)), (int(w * 0.78), int(h * 0.40))],
-        fill=(255, 255, 255, 255),
-        width=max(2, int(0.9 * scale)),
+    lw = max(2, int(1.15 * scale))
+    # Contorno inclinado do lápis
+    p1 = (int(w * 0.68), int(h * 0.14))
+    p2 = (int(w * 0.86), int(h * 0.32))
+    p3 = (int(w * 0.34), int(h * 0.84))
+    p4 = (int(w * 0.16), int(h * 0.66))
+    tip = (int(w * 0.10), int(h * 0.90))
+    d.polygon([p1, p2, p3, tip, p4], outline=color, width=lw)
+    d.line([p4, p3], fill=color, width=lw)
+    d.line([(int(w * 0.58), int(h * 0.24)), (int(w * 0.76), int(h * 0.42))], fill=color, width=lw)
+    return ImageTk.PhotoImage(im.resize(size, Image.Resampling.LANCZOS), master=master)
+
+
+def _make_keyboard_icon(size=(20, 14), color=(11, 27, 51, 255), master=None):
+    """Desenha ícone vetorial de teclado nítido 8x para o cabeçalho de Alterar atalho."""
+    scale = 8
+    w, h = size[0] * scale, size[1] * scale
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    lw = max(2, int(1.2 * scale))
+    d.rounded_rectangle([1, 1, w - 2, h - 2], radius=int(2.4 * scale), outline=color, width=lw)
+    dot_r = max(2, int(0.85 * scale))
+    for rx in (0.20, 0.35, 0.50, 0.65, 0.80):
+        cx = int(w * rx)
+        cy = int(h * 0.36)
+        d.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=color)
+    # Fileira inferior + barra de espaço
+    for rx in (0.20, 0.80):
+        cx = int(w * rx)
+        cy = int(h * 0.66)
+        d.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=color)
+    d.rounded_rectangle(
+        [int(w * 0.30), int(h * 0.60), int(w * 0.70), int(h * 0.74)],
+        radius=dot_r,
+        fill=color,
     )
     return ImageTk.PhotoImage(im.resize(size, Image.Resampling.LANCZOS), master=master)
 
@@ -157,7 +177,7 @@ def _make_search_icon(size=(16, 16), color=(25, 118, 210, 255), master=None):
 
 
 def _get_keycap_bg(w: int, h: int, master=None):
-    """Gera fundo arredondado 8x supersampled para badges de teclas."""
+    """Gera fundo creme arredondado 8x supersampled para badges de teclas."""
     key = (id(master.winfo_toplevel()) if master is not None else 0, w, h)
     cached = _KEYCAP_IMG_CACHE.get(key)
     if cached is not None:
@@ -168,185 +188,14 @@ def _get_keycap_bg(w: int, h: int, master=None):
     d = ImageDraw.Draw(im)
     d.rounded_rectangle(
         [0, 0, W - 1, H - 1],
-        radius=int(3.2 * scale),
-        fill=(248, 250, 252, 255),
-        outline=(203, 213, 225, 255),
+        radius=int(5.5 * scale),
+        fill=(250, 248, 244, 255),
+        outline=(214, 209, 198, 255),
         width=scale,
     )
     img = ImageTk.PhotoImage(im.resize((w, h), Image.Resampling.LANCZOS), master=master)
     _KEYCAP_IMG_CACHE[key] = img
     return img
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Base de Dados Completa de Atalhos (Fiel aos Screenshots ConnectPlug)
-# ─────────────────────────────────────────────────────────────────────────────
-
-DEFAULT_ATALHOS_DATA = [
-    {
-        "categoria": "Atalhos gerais",
-        "descricao": "Estes atalhos estarão disponíveis para serem usados em todo o PDV.",
-        "itens": [
-            {"acao": "Voltar para o início", "teclas": ["Home"], "id": "home"},
-            {"acao": "Abrir chat com suporte", "teclas": ["F1"], "id": "suporte"},
-            {"acao": "Abrir janela do cliente", "teclas": ["F8"], "id": "clientes"},
-            {"acao": "Abrir janela do vendedor", "teclas": ["F9"], "id": "vendedor"},
-            {"acao": "Abrir modal para edição de status do pedido", "teclas": ["Alt", "+", "X"], "id": "status_pedido"},
-            {"acao": "Ir para o fechamento de caixa", "teclas": ["Ctrl", "+", "F12"], "id": "fechar_caixa"},
-            {"acao": "Cima", "teclas": ["▲"], "id": "cima"},
-            {"acao": "Baixo", "teclas": ["▼"], "id": "baixo"},
-            {"acao": "Esquerda", "teclas": ["◀"], "id": "esquerda"},
-            {"acao": "Direita", "teclas": ["▶"], "id": "direita"},
-            {"acao": "Voltar para a tela anterior", "teclas": ["Shift", "+", "Esc"], "id": "voltar"},
-            {"acao": "Ir para o item anterior", "teclas": ["F3"], "id": "item_anterior"},
-            {"acao": "Ir para o próximo item", "teclas": ["F4"], "id": "item_proximo"},
-            {"acao": "Sair da ação", "teclas": ["Esc"], "id": "sair"},
-            {"acao": "Confirmar a etapa de uma ação", "teclas": ["Enter"], "id": "confirmar_etapa"},
-            {"acao": "Confirmar / Finalizar ação", "teclas": ["F2"], "id": "confirmar_acao"},
-            {"acao": "Abrir / Fechar console", "teclas": ["Ctrl", "+", "Shift", "+", "C"], "id": "console"},
-            {"acao": "Acesso de suporte", "teclas": ["Ctrl", "+", "Shift", "+", "F11"], "id": "suporte_remoto"},
-            {"acao": "Abrir gaveta", "teclas": ["Ctrl", "+", "G"], "id": "abrir_gaveta"},
-            {"acao": "Abrir Menu Fiscal", "teclas": ["F12"], "id": "menu_fiscal"},
-            {"acao": "Sincronizar", "teclas": ["Ctrl", "+", "S"], "id": "sincronizar"},
-            {"acao": "Selecionar elemento", "teclas": ["Enter"], "id": "selecionar_elem"},
-            {"acao": "Cancelar seleção", "teclas": ["Esc"], "id": "cancelar_sel"},
-            {"acao": "Alternar entre adicionar e remover", "teclas": ["Ctrl", "+", "Tab"], "id": "alternar_add_rem"},
-            {"acao": "Abrir / Fechar a barra lateral", "teclas": ["End"], "id": "toggle_sidebar"},
-            {"acao": "Imprimir", "teclas": ["Ctrl", "+", "P"], "id": "imprimir"},
-            {"acao": "Copiar item", "teclas": ["Ctrl", "+", "C"], "id": "copiar_item"},
-        ]
-    },
-    {
-        "categoria": "Início",
-        "descricao": "Esta é a tela inicial do pdv quando o caixa está aberto.",
-        "itens": [
-            {"acao": "Abrir tela do delivery", "teclas": ["D"], "id": "delivery"},
-            {"acao": "Abrir tela do balcão", "teclas": ["B"], "id": "balcao"},
-            {"acao": "Realizar sangria / reforço", "teclas": ["S"], "id": "sangria_reforco"},
-            {"acao": "Abrir tela de últimas vendas", "teclas": ["U"], "id": "ultimas_vendas"},
-            {"acao": "Abrir tela de vendas delivery", "teclas": ["W"], "id": "pedidos_delivery"},
-            {"acao": "Abrir janela de crédito dos clientes", "teclas": ["C"], "id": "credito_clientes"},
-            {"acao": "Abrir Crediário", "teclas": ["F"], "id": "crediario"},
-            {"acao": "Abrir tela dos atendimentos", "teclas": ["A"], "id": "atendimentos"},
-            {"acao": "Abrir tela das comandas", "teclas": ["Q"], "id": "comandas"},
-            {"acao": "Abrir Painel de Senha", "teclas": ["E"], "id": "painel_senha"},
-            {"acao": "Abrir tela das mesas", "teclas": ["M"], "id": "mesas"},
-            {"acao": "Abrir tela do KDS", "teclas": ["K"], "id": "kds"},
-            {"acao": "Abrir vendas em dinheiro do auto atendimento", "teclas": ["T"], "id": "auto_atendimento"},
-            {"acao": "Abrir Consignado", "teclas": ["G"], "id": "consignado"},
-            {"acao": "Abrir devolução", "teclas": ["V"], "id": "devolucao"},
-            {"acao": "Abrir Configurações", "teclas": ["Ç"], "id": "config"},
-            {"acao": "Abrir as configurações de atalhos", "teclas": ["F10"], "id": "atalhos"},
-            {"acao": "Abrir área administrativa", "teclas": ["F11"], "id": "area_admin"},
-            {"acao": "Abrir os consumos pendentes", "teclas": ["P"], "id": "consumos_pendentes"},
-        ]
-    },
-    {
-        "categoria": "Balcão / Delivery",
-        "descricao": "Esta é a tela de seleção de produtos do modulo de balcão e delivery.",
-        "itens": [
-            {"acao": "Selecionar uma categoria", "teclas": ["Insert"], "id": "sel_categoria"},
-            {"acao": "Abrir as configurações do balcão", "teclas": ["Ctrl", "+", "Shift", "+", "Q"], "id": "config_balcao"},
-            {"acao": "Abandonar venda", "teclas": ["Ctrl", "+", "Del"], "id": "abandonar_venda"},
-            {"acao": "Abrir comanda", "teclas": ["F3"], "id": "comanda_balcao"},
-            {"acao": "Abrir consignado", "teclas": ["Ctrl", "+", "F3"], "id": "consignado_balcao"},
-            {"acao": "Alternar produtos / comandas", "teclas": ["Shift"], "id": "alternar_prod_com"},
-            {"acao": "Alternar produtos / Vouchers", "teclas": ["Ctrl", "+", "Shift", "+", "V"], "id": "alternar_vouchers"},
-            {"acao": "Focar no carrinho", "teclas": ["Ctrl", "+", "P"], "id": "focar_carrinho"},
-            {"acao": "Abrir modal de quantidade padrão", "teclas": ["F10"], "id": "modal_qtd"},
-            {"acao": "Últimas compras do cliente", "teclas": ["Ctrl", "+", "U"], "id": "ultimas_compras"},
-        ]
-    },
-    {
-        "categoria": "Pagamento",
-        "descricao": "Esta é a tela de pagamento da venda.",
-        "itens": [
-            {"acao": "Finalizar após a entrega", "teclas": ["F3"], "id": "finalizar_entrega"},
-            {"acao": "Abrir comanda", "teclas": ["F3"], "id": "comanda_pagto"},
-            {"acao": "Escolher forma de pagamento", "teclas": ["1..9"], "id": "forma_pagto"},
-            {"acao": "Abrir configurações de pagamento", "teclas": ["Ctrl", "+", "Shift", "+", "Q"], "id": "config_pagto"},
-            {"acao": "Enviar nota fiscal por email", "teclas": ["Ctrl", "+", "Shift", "+", "E"], "id": "email_nf"},
-        ]
-    },
-    {
-        "categoria": "Final da venda",
-        "descricao": "Esta é a tela de conclusão de venda.",
-        "itens": [
-            {"acao": "Ir para os atendimentos", "teclas": ["A"], "id": "final_atendimentos"},
-            {"acao": "Ir para o delivery", "teclas": ["D"], "id": "final_delivery"},
-            {"acao": "Ir para o balcão", "teclas": ["B"], "id": "final_balcao"},
-            {"acao": "Imprimir pedidos", "teclas": ["F4"], "id": "final_imprimir_pedidos"},
-            {"acao": "Gerar nota", "teclas": ["F6"], "id": "final_gerar_nota"},
-            {"acao": "Imprimir relatório gerencial", "teclas": ["F7"], "id": "final_relatorio"},
-            {"acao": "Imprimir cupom de troca", "teclas": ["F8"], "id": "final_cupom_troca"},
-        ]
-    },
-    {
-        "categoria": "Cadastrar / Editar cliente",
-        "descricao": "Esta é a tela de cadastro/edição de cliente.",
-        "itens": [
-            {"acao": "Salvar o cliente", "teclas": ["F2"], "id": "salvar_cliente"},
-            {"acao": "Salvar e selecionar o cliente", "teclas": ["F3"], "id": "salvar_sel_cliente"},
-        ]
-    },
-    {
-        "categoria": "Vendas delivery",
-        "descricao": "Esta é a tela de listagem de pedidos delivery.",
-        "itens": [
-            {"acao": "Edita o pedido", "teclas": ["F3"], "id": "edita_pedido"},
-            {"acao": "Aceita o pedido", "teclas": ["F2"], "id": "aceita_pedido"},
-            {"acao": "Alterar Status", "teclas": ["F2"], "id": "alterar_status"},
-            {"acao": "Confirma o recebimento do pedido", "teclas": ["F8"], "id": "confirma_recebimento"},
-            {"acao": "Abrir os detalhes do pedido", "teclas": ["Enter"], "id": "detalhes_pedido"},
-            {"acao": "Cancela pedido", "teclas": ["Ctrl", "+", "Del"], "id": "cancela_pedido"},
-            {"acao": "Alterna entre Informações / Produtos", "teclas": ["Tab"], "id": "alterna_info_prod"},
-            {"acao": "Foca no campo de busca", "teclas": ["Tab"], "id": "foca_busca_delivery"},
-            {"acao": "Confirma edição do pedido", "teclas": ["Insert"], "id": "confirma_edicao_pedido"},
-        ]
-    },
-    {
-        "categoria": "Consumos Pendentes",
-        "descricao": "Esta é a tela de consumos pendentes para integração TAP.",
-        "itens": [
-            {"acao": "Alterna entre Consumos e Pedidos", "teclas": ["Tab"], "id": "alterna_consumos"},
-            {"acao": "Gera venda do consumo", "teclas": ["F6"], "id": "gera_venda_consumo"},
-            {"acao": "Aplica desconto ao consumo", "teclas": ["Ctrl", "+", "D"], "id": "desconto_consumo"},
-        ]
-    },
-    {
-        "categoria": "Painel de Senha",
-        "descricao": "Esta é a tela do painel de senha.",
-        "itens": [
-            {"acao": "Abrir em Tela Cheia", "teclas": ["F11"], "id": "senha_fullscreen"},
-            {"acao": "Alternar entre Colunas", "teclas": ["Tab"], "id": "senha_colunas"},
-        ]
-    },
-    {
-        "categoria": "Janela de Produtos/Combos",
-        "descricao": "Está é a modal de edição de produto/combo.",
-        "itens": [
-            {"acao": "Ir para o próximo produto", "teclas": ["F5"], "id": "prod_proximo"},
-            {"acao": "Ir para o produto anterior", "teclas": ["F6"], "id": "prod_anterior"},
-            {"acao": "Editar quantidade", "teclas": ["Ctrl", "+", "U"], "id": "prod_qtd"},
-        ]
-    },
-    {
-        "categoria": "Janela de clientes",
-        "descricao": "Está é a modal de seleção de cliente.",
-        "itens": [
-            {"acao": "Inserir um novo cliente", "teclas": ["Insert"], "id": "janela_cli_novo"},
-            {"acao": "Mudar para modo delivery", "teclas": ["F5"], "id": "janela_cli_delivery"},
-            {"acao": "Mudar para modo retirada", "teclas": ["F6"], "id": "janela_cli_retirada"},
-        ]
-    },
-    {
-        "categoria": "Barra superior do KDS",
-        "descricao": "Esta barra só é visível no KDS.",
-        "itens": [
-            {"acao": "Alterna entre cozinha e balcão do KDS", "teclas": ["Tab"], "id": "kds_alternar"},
-        ]
-    },
-]
 
 
 class _CanvasScrollbar(tk.Canvas):
@@ -504,19 +353,22 @@ class _CanvasScrollbar(tk.Canvas):
 
 class AtalhosPage(ctk.CTkFrame):
     """
-    Página oficial de atalhos estilo ConnectPlug:
-    - Barra de navegação com Voltar, Buscar e Restaurar Padrão
-    - Lista categorizada com todas as seções oficiais
-    - Filtro instantâneo em tempo real
+    Página oficial de atalhos no padrão creme (#F6F4ED):
+    - Barra superior com Voltar e Campo de Busca
+    - Botão pill 'Restaurar padrões' no cabeçalho da lista
+    - Lista categorizada com badges de teclas arredondados e hover suave
     """
 
+    PAGE_BG = "#F6F4ED"
+
     def __init__(self, parent, navigate_callback=None, **kw):
-        super().__init__(parent, fg_color="#FFFFFF", corner_radius=0, **kw)
+        super().__init__(parent, fg_color=self.PAGE_BG, corner_radius=0, **kw)
         self._nav = navigate_callback or (lambda _: None)
         self._data = get_all_atalhos()
         self._chevron_img = _make_chevron_icon((9, 14), master=self)
         self._pencil_img = _make_pencil_icon((15, 15), master=self)
         self._search_img = _make_search_icon((16, 16), master=self)
+        self._kbd_img = _make_keyboard_icon((22, 15), master=self)
 
         self._build_top_bar()
         self._build_content_area()
@@ -526,63 +378,21 @@ class AtalhosPage(ctk.CTkFrame):
             pass
 
     def _build_top_bar(self):
-        """Barra superior com Voltar, Campo de Busca e Restaurar Padrão."""
-        top_bar = tk.Frame(self, bg="#FFFFFF", height=54)
+        """Barra superior padrão (58px, #FFFFFF) com Voltar e Campo de Busca."""
+        h_bg = HEADER_STYLE["bg"]
+        top_bar = tk.Frame(self, bg=h_bg, height=HEADER_STYLE["height"])
         top_bar.pack(fill="x", side="top")
         top_bar.pack_propagate(False)
 
-        # ── 1. Botão VOLTAR (SHIFT + ESC) ─────────────────────────────────────
-        btn_back = tk.Frame(top_bar, bg="#FFFFFF", cursor="hand2")
-        btn_back.pack(side="left", padx=(12, 16), fill="y")
-
-        # Seta azul supersampled 8x
-        lbl_arr = tk.Label(
-            btn_back,
-            image=self._chevron_img,
-            bg="#FFFFFF",
-            bd=0,
-        )
-        lbl_arr.pack(side="left", padx=(6, 8))
-
-        # Texto 'VOLTAR' e atalho
-        txt_box = tk.Frame(btn_back, bg="#FFFFFF")
-        txt_box.pack(side="left")
-
-        lbl_v = tk.Label(
-            txt_box,
-            text="VOLTAR",
-            font=_get_font(10),
-            fg="#334155",
-            bg="#FFFFFF",
-            bd=0,
-            anchor="w",
-        )
-        lbl_v.pack(anchor="w")
-
-        lbl_sc = tk.Label(
-            txt_box,
-            text="(SHIFT + ESC)",
-            font=_get_font(8),
-            fg="#64748B",
-            bg="#FFFFFF",
-            bd=0,
-            anchor="w",
-        )
-        lbl_sc.pack(anchor="w")
-
-        for w in (btn_back, lbl_arr, txt_box, lbl_v, lbl_sc):
-            w.bind("<Button-1>", lambda _: self._on_back())
-            w.bind("<Enter>", lambda _: [x.configure(bg="#F8FAFC") for x in (btn_back, lbl_arr, txt_box, lbl_v, lbl_sc)])
-            w.bind("<Leave>", lambda _: [x.configure(bg="#FFFFFF") for x in (btn_back, lbl_arr, txt_box, lbl_v, lbl_sc)])
-
-        # Separador vertical
-        tk.Frame(top_bar, bg="#E2E8F0", width=1).pack(side="left", fill="y", pady=10)
+        # ── 1. Botão < VOLTAR (SHIFT + ESC) padrão ────────────────────────────
+        self.btn_voltar = StandardBackButton(top_bar, command=self._on_back)
+        self.btn_voltar.pack(side="left", fill="y")
 
         # ── 2. Campo de Busca Central ─────────────────────────────────────────
-        search_wrap = tk.Frame(top_bar, bg="#FFFFFF")
-        search_wrap.pack(side="left", fill="both", expand=True, padx=18, pady=9)
+        search_wrap = tk.Frame(top_bar, bg=h_bg)
+        search_wrap.pack(side="left", fill="both", expand=True, padx=18, pady=11)
 
-        search_border = tk.Frame(search_wrap, bg="#E2E8F0", bd=0, height=36)
+        search_border = tk.Frame(search_wrap, bg=HEADER_STYLE["divider"], bd=0, height=36)
         search_border.pack(side="left", fill="x", expand=True)
         search_border.pack_propagate(False)
 
@@ -593,7 +403,7 @@ class AtalhosPage(ctk.CTkFrame):
         self._entry = tk.Entry(
             search_inner,
             textvariable=self._search_var,
-            font=_get_font(10.5),
+            font=get_header_font(10.5),
             fg="#94A3B8",
             bg="#FFFFFF",
             bd=0,
@@ -612,36 +422,20 @@ class AtalhosPage(ctk.CTkFrame):
         lbl_lupa.pack(side="right", padx=(4, 10))
         lbl_lupa._img = self._search_img
 
-        # ── 3. Botão RESTAURAR PADRÃO (F2) ────────────────────────────────────
-        btn_restore = tk.Label(
-            top_bar,
-            text="RESTAURAR PADRÃO (F2)",
-            font=_get_font(10, "semibold"),
-            fg="#1976D2",
-            bg="#FFFFFF",
-            bd=0,
-            cursor="hand2",
-            padx=18,
-        )
-        btn_restore.pack(side="right", fill="y")
-        btn_restore.bind("<Button-1>", lambda _: self._restaurar_padrao())
-        btn_restore.bind("<Enter>", lambda _: btn_restore.configure(fg="#1565C0", bg="#F8FAFC"))
-        btn_restore.bind("<Leave>", lambda _: btn_restore.configure(fg="#1976D2", bg="#FFFFFF"))
-
-        # Linha divisória inferior
-        tk.Frame(self, bg="#E2E8F0", height=1).pack(fill="x", side="top")
+        # Linha divisória inferior padrão
+        tk.Frame(self, bg=HEADER_STYLE["divider"], height=1).pack(fill="x", side="top")
 
     def _build_content_area(self):
-        """Área scrollável em Canvas nativo (zero widgets filhos = zero lag no resize/scroll)."""
-        container = tk.Frame(self, bg="#FFFFFF")
+        """Área scrollável em Canvas nativo sobre fundo #F6F4ED."""
+        container = tk.Frame(self, bg=self.PAGE_BG)
         container.pack(fill="both", expand=True)
 
-        self._canvas = tk.Canvas(container, bg="#FFFFFF", bd=0, highlightthickness=0, yscrollincrement=24)
+        self._canvas = tk.Canvas(container, bg=self.PAGE_BG, bd=0, highlightthickness=0, yscrollincrement=24)
         self._scrollbar = _CanvasScrollbar(
             container,
             command=self._canvas.yview,
-            width=16,
-            bg="#FFFFFF",
+            width=14,
+            bg=self.PAGE_BG,
             wheel_target=self._canvas,
         )
         self._canvas.configure(yscrollcommand=self._scrollbar.set)
@@ -658,10 +452,14 @@ class AtalhosPage(ctk.CTkFrame):
         self._hover_rect = None
         self._hover_idx = -1
         self._last_term = ""
+        self._restore_hit = None
+        self._restore_hov = False
+        self._restore_imgs = None
+        self._restore_btn_ids = None
 
         self._canvas.bind("<Configure>", lambda e: self._sync_canvas_width(e.width))
         self._canvas.bind("<Motion>", self._on_canvas_motion)
-        self._canvas.bind("<Leave>", lambda _: self._set_hover_idx(-1))
+        self._canvas.bind("<Leave>", lambda _: (self._set_hover_idx(-1), self._set_restore_hover(False)))
         self._canvas.bind("<Button-1>", self._on_canvas_click)
         self._canvas.bind("<MouseWheel>", self._on_mousewheel)
 
@@ -673,7 +471,7 @@ class AtalhosPage(ctk.CTkFrame):
             try:
                 sb_w = self._scrollbar.winfo_width()
                 if sb_w <= 1:
-                    sb_w = 17
+                    sb_w = 16
                 self._sync_canvas_width(max(200, w - sb_w))
             except Exception:
                 pass
@@ -685,11 +483,14 @@ class AtalhosPage(ctk.CTkFrame):
         dx = new_w - self._drawn_w
         self._drawn_w = new_w
         c.move("right_align", dx, 0)
+        if self._restore_hit is not None:
+            rx1, ry1, rx2, ry2 = self._restore_hit
+            self._restore_hit = (rx1 + dx, ry1, rx2 + dx, ry2)
         for sep_id, y_sep in self._sep_items:
-            c.coords(sep_id, 16, y_sep, new_w - 16, y_sep)
+            c.coords(sep_id, 28, y_sep, new_w - 48, y_sep)
         if self._hover_rect is not None and 0 <= self._hover_idx < len(self._row_hits):
             y1, y2, _ = self._row_hits[self._hover_idx]
-            c.coords(self._hover_rect, 16, y1, new_w - 16, y2)
+            c.coords(self._hover_rect, 20, y1, new_w - 42, y2)
         c.configure(scrollregion=(0, 0, new_w, self._total_h))
 
     def _hit_test_row(self, canvas_y: float) -> int:
@@ -702,6 +503,18 @@ class AtalhosPage(ctk.CTkFrame):
                 return idx
         return -1
 
+    def _set_restore_hover(self, hovered: bool):
+        if hovered == self._restore_hov:
+            return
+        self._restore_hov = hovered
+        if self._restore_btn_ids and self._restore_imgs:
+            bg_id, _ = self._restore_btn_ids
+            self._canvas.itemconfigure(bg_id, image=self._restore_imgs[1] if hovered else self._restore_imgs[0])
+        if hovered:
+            self._canvas.configure(cursor="hand2")
+        elif self._hover_idx < 0:
+            self._canvas.configure(cursor="")
+
     def _set_hover_idx(self, idx: int):
         if idx == self._hover_idx:
             return
@@ -711,19 +524,34 @@ class AtalhosPage(ctk.CTkFrame):
             return
         if 0 <= idx < len(self._row_hits):
             y1, y2, _ = self._row_hits[idx]
-            c.coords(self._hover_rect, 16, y1, self._drawn_w - 16, y2)
+            c.coords(self._hover_rect, 20, y1, self._drawn_w - 42, y2)
             c.itemconfigure(self._hover_rect, state="normal")
             c.configure(cursor="hand2")
         else:
             c.itemconfigure(self._hover_rect, state="hidden")
-            c.configure(cursor="")
+            if not self._restore_hov:
+                c.configure(cursor="")
 
     def _on_canvas_motion(self, event):
+        cx = self._canvas.canvasx(event.x)
         cy = self._canvas.canvasy(event.y)
+        if self._restore_hit is not None:
+            rx1, ry1, rx2, ry2 = self._restore_hit
+            if rx1 <= cx <= rx2 and ry1 <= cy <= ry2:
+                self._set_hover_idx(-1)
+                self._set_restore_hover(True)
+                return
+        self._set_restore_hover(False)
         self._set_hover_idx(self._hit_test_row(cy))
 
     def _on_canvas_click(self, event):
+        cx = self._canvas.canvasx(event.x)
         cy = self._canvas.canvasy(event.y)
+        if self._restore_hit is not None:
+            rx1, ry1, rx2, ry2 = self._restore_hit
+            if rx1 <= cx <= rx2 and ry1 <= cy <= ry2:
+                self._restaurar_padrao()
+                return
         idx = self._hit_test_row(cy)
         if 0 <= idx < len(self._row_hits):
             self._open_edit_dialog(self._row_hits[idx][2])
@@ -734,7 +562,7 @@ class AtalhosPage(ctk.CTkFrame):
             self._canvas.yview_scroll(step * 2, "units")
 
     def _render_sections(self, data_list):
-        """Renderiza cada seção diretamente no Canvas nativo."""
+        """Renderiza cada seção diretamente no Canvas nativo com estilo creme."""
         c = self._canvas
         prev_y = c.yview()[0] if self._total_h > 0 else 0.0
         c.delete("all")
@@ -743,6 +571,9 @@ class AtalhosPage(ctk.CTkFrame):
         self._sep_items = []
         self._cap_imgs = []
         self._hover_idx = -1
+        self._restore_hit = None
+        self._restore_hov = False
+        self._restore_btn_ids = None
 
         termo = ""
         if not self._is_placeholder:
@@ -754,17 +585,26 @@ class AtalhosPage(ctk.CTkFrame):
         W = cw if cw > 20 else (self._drawn_w if self._drawn_w > 20 else 1000)
         self._drawn_w = W
 
-        self._hover_rect = c.create_rectangle(16, 0, W - 16, 36, fill="#F1F5F9", outline="", state="hidden")
+        self._hover_rect = c.create_rectangle(20, 0, W - 42, 42, fill="#EFECE3", outline="", state="hidden")
 
-        f_cat = _get_font(12.5, "semibold")
+        f_cat = _get_font(13.5, "bold")
         f_sub = _get_font(9.5)
-        f_desc = _get_font(10.5)
-        f_key = _get_font(9)
+        f_desc = _get_font(10.5, "semibold")
+        f_key = _get_font(9.0, "semibold")
         key_font_obj = tkfont.Font(font=f_key)
         plus_w = key_font_obj.measure("+")
 
-        y = 18
-        row_h = 36
+        # Gera imagens do botão pill "Restaurar padrões"
+        RB_W, RB_H = 142, 36
+        if self._restore_imgs is None:
+            self._restore_imgs = (
+                _make_box_img(RB_W, RB_H, 9, _hex_to_rgba("#FAF8F4"), _hex_to_rgba("#D6D1C6"), 1.0, master=c),
+                _make_box_img(RB_W, RB_H, 9, _hex_to_rgba("#EFECE3"), _hex_to_rgba("#B8B3A8"), 1.0, master=c),
+            )
+
+        y = 22
+        row_h = 44
+        drew_restore = False
 
         for cat in data_list:
             itens = cat["itens"]
@@ -773,29 +613,50 @@ class AtalhosPage(ctk.CTkFrame):
                 if not itens:
                     continue
 
-            c.create_text(24, y, text=cat["categoria"], font=f_cat, fill="#1E293B", anchor="nw")
-            y += 22
-            c.create_text(24, y, text=cat["descricao"], font=f_sub, fill="#64748B", anchor="nw")
-            y += 26
+            c.create_text(28, y, text=cat["categoria"], font=f_cat, fill="#0F172A", anchor="nw")
+            c.create_text(28, y + 25, text=cat["descricao"], font=f_sub, fill="#64748B", anchor="nw")
+
+            if not drew_restore:
+                drew_restore = True
+                rx2 = W - 48
+                rx1 = rx2 - RB_W
+                ry1 = y + 3
+                ry2 = ry1 + RB_H
+                bg_id = c.create_image(rx1, ry1, image=self._restore_imgs[0], anchor="nw", tags=("right_align",))
+                txt_id = c.create_text(
+                    (rx1 + rx2) / 2.0, (ry1 + ry2) / 2.0,
+                    text="Restaurar padrões",
+                    font=_get_font(9.5, "bold"),
+                    fill="#0F172A",
+                    anchor="center",
+                    tags=("right_align",),
+                )
+                self._restore_btn_ids = (bg_id, txt_id)
+                self._restore_hit = (rx1, ry1, rx2, ry2)
+
+            y += 50
+            sep_id = c.create_line(28, y, W - 48, y, fill="#E2DDD3")
+            self._sep_items.append((sep_id, y))
+            y += 14
 
             for item in itens:
                 y1 = y
                 y2 = y + row_h
                 cy = (y1 + y2) // 2
 
-                c.create_image(39, cy, image=self._pencil_img, anchor="center")
-                c.create_text(61, cy, text=item["acao"], font=f_desc, fill="#334155", anchor="w")
+                c.create_image(44, cy, image=self._pencil_img, anchor="center")
+                c.create_text(72, cy, text=item["acao"], font=f_desc, fill="#0F172A", anchor="w")
 
-                rx = W - 38
+                rx = W - 48
                 for tk_str in reversed(item.get("teclas", [])):
                     if tk_str == "+":
-                        rx -= 2
+                        rx -= 4
                         c.create_text(rx, cy, text="+", font=f_key, fill="#64748B", anchor="e", tags=("right_align",))
-                        rx -= (plus_w + 6)
+                        rx -= (plus_w + 8)
                     else:
                         tw = key_font_obj.measure(tk_str)
-                        kw_w = max(24, tw + 14)
-                        cap_img = _get_keycap_bg(kw_w, 22, master=self)
+                        kw_w = max(28, tw + 18)
+                        cap_img = _get_keycap_bg(kw_w, 26, master=self)
                         self._cap_imgs.append(cap_img)
                         c.create_image(rx, cy, image=cap_img, anchor="e", tags=("right_align",))
                         c.create_text(
@@ -803,26 +664,24 @@ class AtalhosPage(ctk.CTkFrame):
                             cy,
                             text=tk_str,
                             font=f_key,
-                            fill="#334155",
+                            fill="#0F172A",
                             anchor="center",
                             tags=("right_align",),
                         )
-                        rx -= (kw_w + 4)
+                        rx -= (kw_w + 6)
 
-                sep_id = c.create_line(16, y2 - 1, W - 16, y2 - 1, fill="#F1F5F9")
-                self._sep_items.append((sep_id, y2 - 1))
                 self._row_y1s.append(y1)
                 self._row_hits.append((y1, y2, item))
                 y = y2
 
-            y += 16
+            y += 22
 
-        self._total_h = y + 8
+        self._total_h = y + 12
         c.configure(scrollregion=(0, 0, W, self._total_h))
         c.yview_moveto(0.0 if term_changed else prev_y)
 
     def _open_edit_dialog(self, item):
-        """Abre diálogo ConnectPlug para alterar o atalho — 100% fiel ao screenshot ConnectPlug."""
+        """Abre diálogo modal creme arredondado para alterar o atalho."""
         if getattr(self, "_active_dialog", None) is not None:
             try:
                 if self._active_dialog.winfo_exists():
@@ -843,48 +702,77 @@ class AtalhosPage(ctk.CTkFrame):
         rw = top.winfo_width()
         rh = top.winfo_height()
 
-        # 1. Scrim (fundo escurecido semi-transparente sobre o PDV)
+        BG_CARD = "#FAF8F4"
+        DIVIDER = "#E2DDD3"
+        NAVY = "#0B1B33"
+        GREEN = "#1B4332"
+        GREEN_HOV = "#143527"
+        CANCEL_HOV = "#EFECE3"
+        TEXT_DARK = "#0F172A"
+        W, H, RADIUS = 540, 260, 14
+
         scrim = tk.Toplevel(top)
+        scrim.withdraw()
         scrim.overrideredirect(True)
         scrim.configure(bg="#000000")
         try:
-            scrim.attributes("-alpha", 0.45)
+            scrim.attributes("-alpha", 0.42)
         except Exception:
             pass
         scrim.geometry(f"{rw}x{rh}+{rx}+{ry}")
-        scrim.attributes("-topmost", True)
         _set_win32_owner(scrim, top)
 
-        # 2. Janela Modal de Alteração de Atalho (altura aumentada para garantir visibilidade com DPI scaling)
-        W, H = 460, 270
-        x = rx + (rw - W) // 2
-        y = ry + (rh - H) // 2
-
         dialog = tk.Toplevel(top)
+        dialog.withdraw()
         dialog.overrideredirect(True)
-        dialog.configure(bg="#FFFFFF")
-        dialog.geometry(f"{W}x{H}+{x}+{y}")
-        dialog.attributes("-topmost", True)
+        dialog.configure(bg="#DDD8CE")
         _set_win32_owner(dialog, top)
+        sh_mgr = _LayeredPopupShadow(dialog, top)
 
         self._active_dialog = dialog
         self._active_scrim = scrim
+        self._active_shadow = sh_mgr
+        closed = {"v": False}
+        resize_bind = {"id": None}
+
+        def _sync_geom(_=None):
+            if closed["v"] or not dialog.winfo_exists():
+                return
+            try:
+                top.update_idletasks()
+                tx, ty = top.winfo_rootx(), top.winfo_rooty()
+                tw, th = top.winfo_width(), top.winfo_height()
+                px = tx + (tw - W) // 2
+                py = ty + (th - H) // 2
+                scrim.geometry(f"{tw}x{th}+{tx}+{ty}")
+                dialog.geometry(f"{W}x{H}+{px}+{py}")
+                sh_mgr.update(px, py, W, H, radius=RADIUS)
+                scrim.lift(top)
+                if sh_mgr._sh_win is not None and sh_mgr._sh_win.winfo_exists():
+                    sh_mgr._sh_win.lift(scrim)
+                    dialog.lift(sh_mgr._sh_win)
+                else:
+                    dialog.lift(scrim)
+            except Exception:
+                pass
 
         def _close_dialog(_=None):
+            if closed["v"]:
+                return
+            closed["v"] = True
             self._active_dialog = None
             self._active_scrim = None
+            self._active_shadow = None
             try:
-                dialog.grab_release()
+                if resize_bind["id"]:
+                    top.unbind("<Configure>", resize_bind["id"])
             except Exception:
                 pass
-            try:
-                dialog.destroy()
-            except Exception:
-                pass
-            try:
-                scrim.destroy()
-            except Exception:
-                pass
+            for fn in (sh_mgr.destroy, dialog.destroy, scrim.destroy):
+                try:
+                    fn()
+                except Exception:
+                    pass
             try:
                 top.lift()
                 top.focus_force()
@@ -894,64 +782,47 @@ class AtalhosPage(ctk.CTkFrame):
 
         scrim.bind("<Button-1>", _close_dialog)
 
-        # Borda externa sutil
-        border = tk.Frame(dialog, bg="#CBD5E1", bd=0)
-        border.pack(fill="both", expand=True)
-
-        inner = tk.Frame(border, bg="#FFFFFF")
+        inner = tk.Frame(dialog, bg=BG_CARD)
         inner.pack(fill="both", expand=True, padx=1, pady=1)
 
-        # ── HEADER (Fundo Branco, Ícone Teclado, Título 'Alterar atalho', Botão ✕) ──
-        hdr = tk.Frame(inner, bg="#FFFFFF", height=46)
+        # ── HEADER (Fundo Creme, Ícone Teclado, Título 'Alterar atalho', Botão 'Fechar') ──
+        hdr = tk.Frame(inner, bg=BG_CARD, height=62)
         hdr.pack(side="top", fill="x")
         hdr.pack_propagate(False)
 
-        tk.Label(
-            hdr,
-            text="⌨",
-            font=_get_font(15),
-            fg="#424242",
-            bg="#FFFFFF",
-            bd=0,
-        ).pack(side="left", padx=(16, 8))
+        lbl_kbd = tk.Label(hdr, image=self._kbd_img, bg=BG_CARD, bd=0)
+        lbl_kbd.image = self._kbd_img
+        lbl_kbd.pack(side="left", padx=(22, 12))
 
         tk.Label(
             hdr,
             text="Alterar atalho",
-            font=_get_font(13),
-            fg="#212121",
-            bg="#FFFFFF",
+            font=_get_font(13.5, "bold"),
+            fg=TEXT_DARK,
+            bg=BG_CARD,
             bd=0,
         ).pack(side="left")
 
-        btn_x = tk.Label(
-            hdr,
-            text="✕",
-            font=_get_font(13),
-            fg="#424242",
-            bg="#FFFFFF",
-            bd=0,
-            cursor="hand2",
-            padx=16,
-        )
-        btn_x.pack(side="right", fill="y")
-        btn_x.bind("<Button-1>", _close_dialog)
-        btn_x.bind("<Enter>", lambda _: btn_x.configure(fg="#1976D2", bg="#F8FAFC"))
-        btn_x.bind("<Leave>", lambda _: btn_x.configure(fg="#424242", bg="#FFFFFF"))
+        close_cv = tk.Canvas(hdr, width=68, height=34, bg=BG_CARD, bd=0, highlightthickness=0, cursor="hand2")
+        close_cv.pack(side="right", padx=20)
+        c_norm = _make_box_img(68, 34, 9, _hex_to_rgba(BG_CARD), _hex_to_rgba("#D6D1C6"), 1.0, master=close_cv)
+        c_hov = _make_box_img(68, 34, 9, _hex_to_rgba("#EFECE3"), _hex_to_rgba("#B8B3A8"), 1.0, master=close_cv)
+        close_cv._refs = (c_norm, c_hov)
+        cbg_id = close_cv.create_image(0, 0, image=c_norm, anchor="nw")
+        close_cv.create_text(34, 17, text="Fechar", font=_get_font(9.2, "bold"), fill=TEXT_DARK, anchor="center")
+        close_cv.bind("<Enter>", lambda _e: close_cv.itemconfigure(cbg_id, image=c_hov))
+        close_cv.bind("<Leave>", lambda _e: close_cv.itemconfigure(cbg_id, image=c_norm))
+        close_cv.bind("<Button-1>", _close_dialog)
 
-        # Linha divisória inferior do header
-        tk.Frame(inner, bg="#EEEEEE", height=1).pack(side="top", fill="x")
+        tk.Frame(inner, bg=DIVIDER, height=1).pack(side="top", fill="x")
 
-        # ── FOOTER: 50% CANCELAR | 50% CONFIRMAR (empacotado primeiro no rodapé para nunca ser cortado) ──
-        footer = tk.Frame(inner, bg="#FFFFFF", height=48)
+        # ── FOOTER: 50% CANCELAR | 50% CONFIRMAR ──
+        footer = tk.Frame(inner, bg=BG_CARD, height=52)
         footer.pack(side="bottom", fill="x")
         footer.pack_propagate(False)
+        tk.Frame(inner, bg=DIVIDER, height=1).pack(side="bottom", fill="x")
 
-        # Linha divisória superior do rodapé
-        tk.Frame(inner, bg="#E0E0E0", height=1).pack(side="bottom", fill="x")
-
-        # Initial keys setup
-        initial_keys = "".join([t if t == "+" else t.upper() for t in item.get("teclas", [])])
+        initial_keys = " + ".join([t.upper() for t in item.get("teclas", []) if t != "+"])
         captured_keys = {"value": initial_keys}
 
         def _salvar_shortcut(_=None):
@@ -971,115 +842,60 @@ class AtalhosPage(ctk.CTkFrame):
                     self._filter_shortcuts()
             _close_dialog()
 
-        # CANCELAR (Lado Esquerdo - 50%)
         btn_cancel = tk.Label(
-            footer,
-            text="CANCELAR",
-            font=_get_font(11, "bold"),
-            fg="#424242",
-            bg="#FFFFFF",
-            bd=0,
-            cursor="hand2",
+            footer, text="CANCELAR", font=_get_font(10.5, "bold"),
+            fg=TEXT_DARK, bg=BG_CARD, bd=0, cursor="hand2",
         )
-        btn_cancel.pack(side="left", fill="both", expand=True)
-
-        def _c_enter(_):
-            btn_cancel.configure(bg="#F5F5F5", fg="#212121")
-
-        def _c_leave(_):
-            btn_cancel.configure(bg="#FFFFFF", fg="#424242")
-
+        btn_cancel.place(relx=0.0, rely=0.0, relwidth=0.5, relheight=1.0)
         btn_cancel.bind("<Button-1>", _close_dialog)
-        btn_cancel.bind("<Enter>", _c_enter)
-        btn_cancel.bind("<Leave>", _c_leave)
+        btn_cancel.bind("<Enter>", lambda _: btn_cancel.configure(bg=CANCEL_HOV))
+        btn_cancel.bind("<Leave>", lambda _: btn_cancel.configure(bg=BG_CARD))
 
-        # Divisor vertical entre os dois botões
-        tk.Frame(footer, bg="#E0E0E0", width=1).pack(side="left", fill="y")
+        tk.Frame(footer, bg=DIVIDER, width=1).place(relx=0.5, rely=0.0, relheight=1.0)
 
-        # CONFIRMAR (Lado Direito - 50% - Verde #4CAF50)
         btn_ok = tk.Label(
-            footer,
-            text="CONFIRMAR",
-            font=_get_font(11, "bold"),
-            fg="#FFFFFF",
-            bg="#4CAF50",
-            bd=0,
-            cursor="hand2",
+            footer, text="CONFIRMAR", font=_get_font(10.5, "bold"),
+            fg="#FFFFFF", bg=GREEN, bd=0, cursor="hand2",
         )
-        btn_ok.pack(side="left", fill="both", expand=True)
-
-        def _ok_enter(_):
-            btn_ok.configure(bg="#43A047")
-
-        def _ok_leave(_):
-            btn_ok.configure(bg="#4CAF50")
-
+        btn_ok.place(relx=0.5, rely=0.0, relwidth=0.5, relheight=1.0)
         btn_ok.bind("<Button-1>", _salvar_shortcut)
-        btn_ok.bind("<Enter>", _ok_enter)
-        btn_ok.bind("<Leave>", _ok_leave)
+        btn_ok.bind("<Enter>", lambda _: btn_ok.configure(bg=GREEN_HOV))
+        btn_ok.bind("<Leave>", lambda _: btn_ok.configure(bg=GREEN))
 
-        # ── CORPO DO MODAL (preenche o centro entre o header e o footer) ──
-        body = tk.Frame(inner, bg="#FFFFFF", padx=20, pady=16)
+        # ── CORPO DO MODAL ──
+        body = tk.Frame(inner, bg=BG_CARD, padx=22, pady=16)
         body.pack(side="top", fill="both", expand=True)
 
-        # Caixa cinza claro com nome da ação, combinação de teclas e ✕ azul
-        field_card = tk.Frame(body, bg="#F0F2F5", bd=0)
-        field_card.pack(fill="x")
-
-        lbl_acao = tk.Label(
-            field_card,
-            text=item["acao"],
-            font=_get_font(10),
-            fg="#1976D2",
-            bg="#F0F2F5",
-            bd=0,
-            anchor="w",
+        BOX_W = W - 46
+        BOX_H = 68
+        field_cv = tk.Canvas(body, width=BOX_W, height=BOX_H, bg=BG_CARD, bd=0, highlightthickness=0)
+        field_cv.pack(fill="x")
+        box_im = _make_box_img(BOX_W, BOX_H, 10, _hex_to_rgba("#FFFFFF"), _hex_to_rgba(NAVY), 1.4, master=field_cv)
+        field_cv._box_im = box_im
+        field_cv.create_image(0, 0, image=box_im, anchor="nw")
+        field_cv.create_text(16, 20, text=item["acao"], font=_get_font(9.8, "bold"), fill=NAVY, anchor="w")
+        keys_text_id = field_cv.create_text(
+            16, 46, text=captured_keys["value"], font=_get_font(13.0, "bold"), fill=TEXT_DARK, anchor="w",
         )
-        lbl_acao.pack(fill="x", padx=12, pady=(8, 2))
 
-        key_line = tk.Frame(field_card, bg="#F0F2F5")
-        key_line.pack(fill="x", padx=12, pady=(0, 8))
-
-        lbl_keys = tk.Label(
-            key_line,
-            text=captured_keys["value"],
-            font=_get_font(14, "bold"),
-            fg="#212121",
-            bg="#F0F2F5",
-            bd=0,
-            anchor="w",
-        )
-        lbl_keys.pack(side="left", fill="x", expand=True)
+        # Botão limpar (X) à direita da caixa branca
+        clr_lbl = tk.Label(field_cv, text="\u2715", font=_get_font(13, "bold"), fg=NAVY, bg="#FFFFFF", bd=0, cursor="hand2")
+        clr_lbl.place(x=BOX_W - 24, y=BOX_H // 2, anchor="center")
 
         def _clear_keys(_=None):
             captured_keys["value"] = ""
-            lbl_keys.configure(text="")
+            field_cv.itemconfigure(keys_text_id, text="")
 
-        btn_clear = tk.Label(
-            key_line,
-            text="✕",
-            font=_get_font(13, "bold"),
-            fg="#1976D2",
-            bg="#F0F2F5",
-            bd=0,
-            cursor="hand2",
-            padx=4,
-        )
-        btn_clear.pack(side="right")
-        btn_clear.bind("<Button-1>", _clear_keys)
-        btn_clear.bind("<Enter>", lambda _: btn_clear.configure(fg="#D32F2F"))
-        btn_clear.bind("<Leave>", lambda _: btn_clear.configure(fg="#1976D2"))
+        clr_lbl.bind("<Button-1>", _clear_keys)
+        clr_lbl.bind("<Enter>", lambda _: clr_lbl.configure(fg="#DC2626"))
+        clr_lbl.bind("<Leave>", lambda _: clr_lbl.configure(fg=NAVY))
 
-        # Linha azul de 2px (underline)
-        tk.Frame(body, bg="#1976D2", height=2).pack(fill="x")
-
-        # Texto explicativo exatamente como na foto de referência
         tk.Label(
             body,
             text="Precione a combinação de teclas desejada",
-            font=_get_font(10),
-            fg="#757575",
-            bg="#FFFFFF",
+            font=_get_font(9.8),
+            fg="#475569",
+            bg=BG_CARD,
             bd=0,
             anchor="w",
         ).pack(fill="x", pady=(8, 0))
@@ -1145,9 +961,9 @@ class AtalhosPage(ctk.CTkFrame):
             if formatted not in parts:
                 parts.append(formatted)
 
-            combo = "+".join(parts)
+            combo = " + ".join(parts)
             captured_keys["value"] = combo
-            lbl_keys.configure(text=combo)
+            field_cv.itemconfigure(keys_text_id, text=combo)
 
         def _on_key_release(event):
             key = event.keysym
@@ -1158,17 +974,25 @@ class AtalhosPage(ctk.CTkFrame):
             if key in ("Shift_L", "Shift_R"):
                 _modifiers["Shift"] = False
 
-        for w in (dialog, inner, body, field_card, key_line, lbl_keys):
+        for w in (dialog, inner, body, field_cv):
             w.bind("<KeyPress>", _on_key)
             w.bind("<KeyRelease>", _on_key_release)
 
+        resize_bind["id"] = top.bind("<Configure>", _sync_geom, add="+")
+        dialog.update_idletasks()
+        _clip_popup_rounded(dialog, W, H, radius=RADIUS)
+        _sync_geom()
+        scrim.deiconify()
+        dialog.deiconify()
+        _sync_geom()
         dialog.focus_force()
 
     def close_active_dialog(self) -> bool:
         """Fecha o diálogo se estiver aberto. Retorna True se fechou."""
         if getattr(self, "_active_dialog", None) is not None:
             try:
-                self._active_dialog.grab_release()
+                if getattr(self, "_active_shadow", None) is not None:
+                    self._active_shadow.destroy()
             except Exception:
                 pass
             try:
@@ -1182,6 +1006,7 @@ class AtalhosPage(ctk.CTkFrame):
                 pass
             self._active_dialog = None
             self._active_scrim = None
+            self._active_shadow = None
             return True
         return False
 
@@ -1195,7 +1020,11 @@ class AtalhosPage(ctk.CTkFrame):
         reset_to_defaults()
         self._data = get_all_atalhos()
         self._filter_shortcuts()
-        messagebox.showinfo("Atalhos", "Todos os atalhos foram restaurados para o padrão do sistema!")
+        top = self.winfo_toplevel()
+        if hasattr(top, "show_toast"):
+            top.show_toast("Todos os atalhos foram restaurados para o padrão!")
+        else:
+            messagebox.showinfo("Atalhos", "Todos os atalhos foram restaurados para o padrão do sistema!")
 
     def _on_shortcuts_changed(self):
         self._data = get_all_atalhos()
@@ -1227,3 +1056,15 @@ class AtalhosPage(ctk.CTkFrame):
             pass
         target = getattr(self, "_return_to", "home") or "home"
         self._nav(target)
+
+    def handle_key(self, combo: str, keysym: str, event=None) -> str:
+        from data.atalhos_db import get_shortcut_keys, normalize_key_combo
+        if combo in ("CTRL+F",) or combo == normalize_key_combo(get_shortcut_keys("atalhos_buscar")):
+            if hasattr(self, "_entry") and self._entry.winfo_exists():
+                self._entry.focus_set()
+                self._entry.select_range(0, "end")
+            return "break"
+        if combo == "F2" or combo == normalize_key_combo(get_shortcut_keys("atalhos_restaurar")):
+            self._restaurar_padrao()
+            return "break"
+        return ""

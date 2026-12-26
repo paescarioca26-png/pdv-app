@@ -1,207 +1,179 @@
 """
 PDV - Ponto de Venda
 Componente: Popup / Modal de Clientes
-Layout 100% fiel à referência do ConnectPlug:
-- Cabeçalho: Ícone de pessoas + "Clientes" + botão "✕"
-- Campo de busca com borda sutil, placeholder "Buscar" e lupa azul
-- Lista de clientes com ícone de grupo e lápis azul de edição
-- Ícone de filtro centralizado abaixo dos clientes
-- Rodapé dividido: CANCELAR (ESC) | + NOVO CLIENTE (INSERT)
-- Backdrop escurecido semi-transparente (scrim) sobre a tela
+Visual limpo e moderno com:
+- Cabeçalho branco: ícone de pessoas + "Clientes" + botão pill "Fechar"
+- Corpo bege suave (#F6F4ED) com campo de busca arredondado e lupa outline
+- Lista de clientes com avatar circular de iniciais, nome, subtítulo e botão de edição
+- Efeito hover destacado em cada linha de cliente (card branco arredondado + borda sutil)
+- Rodapé dividido: CANCELAR (ESC) | + NOVO CLIENTE (INSERT) em azul da marca (#0B1B33)
 """
 
 import os
+import re
 import sys
 import tkinter as tk
-from tkinter import ttk
 import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageTk
 
+from config import COLORS
 from data.clientes_db import get_all_clientes
+from pages.area_admin import _ThinScrollbar, _get_font, _hex_to_rgba, _make_box_img
+from components.ui_primitives import create_modal_scrim, present_rounded_popup, scroll_canvas_wheel
+from pages.cadastro_produtos import _LayeredPopupShadow, _clip_popup_rounded, _set_win32_owner
+
+_HDR_BG = "#FFFFFF"
+_BODY_BG = "#F6F4ED"
+_TILE_BG = "#FAF8F4"
+_TILE_BD = "#DDD8CE"
+_DIVIDER = "#E3E0D7"
+_BRAND = COLORS.get("primary", "#0B1B33")
+_BRAND_HOVER = COLORS.get("primary_hover", "#162B4E")
+_TEXT_DARK = "#0F172A"
+_TEXT_MUTED = "#64748B"
+
+_CIRCLE_PIL_CACHE: dict[tuple, Image.Image] = {}
+_PENCIL_PIL_CACHE: dict[str, Image.Image] = {}
 
 
-def _get_font(size, weight="normal"):
-    """Retorna a fonte Roboto (padrão oficial ConnectPlug / Material) com fallbacks."""
-    try:
-        families = set(tk.font.families())
-        for f in ("Roboto", "Inter", "Segoe UI"):
-            if f in families:
-                return (f, size, weight) if weight != "normal" else (f, size)
-    except Exception:
-        pass
-    return ("Roboto", size, weight) if weight != "normal" else ("Roboto", size)
-
-
-ICONS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "icons")
-
-
-def _load_icon(filename: str, fallback_func=None, size=None):
-    """Carrega o ícone PNG oficial de assets/icons ou gera via fallback."""
-    path = os.path.join(ICONS_DIR, filename)
-    if os.path.exists(path):
-        try:
-            im = Image.open(path).convert("RGBA")
-            if size:
-                im = im.resize(size, Image.Resampling.LANCZOS)
-            return ImageTk.PhotoImage(im)
-        except Exception:
-            pass
-    if fallback_func:
-        return ImageTk.PhotoImage(fallback_func(size or (24, 24)))
-    return None
-
-
-def _load_ctk_icon(filename: str, fallback_func=None, size=(18, 18)):
-    """Carrega o ícone PNG como CTkImage para suporte a botões vetoriais com hover arredondado."""
-    path = os.path.join(ICONS_DIR, filename)
-    im = None
-    if os.path.exists(path):
-        try:
-            im = Image.open(path).convert("RGBA")
-        except Exception:
-            pass
-    if im is None and fallback_func:
-        try:
-            im = fallback_func(size)
-        except Exception:
-            pass
-    if im:
-        return ctk.CTkImage(light_image=im, dark_image=im, size=size)
-    return None
-
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Fallback geradores de ícones caso os arquivos PNG não existam
-# ─────────────────────────────────────────────────────────────────────────────
-
-def _fb_people(size=(24, 20)):
-    im = Image.new("RGBA", size, (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
+def _load_people_outline_pil(size: tuple[int, int] = (20, 18), color_hex: str = "#64748B") -> Image.Image:
+    """Ícone de duas pessoas em outline 4x LANCZOS para o cabeçalho."""
+    sc = 4
     w, h = size
-    col = (80, 90, 105, 255)
-    # Pessoa esquerda (frente)
-    d.ellipse([w * 0.10, h * 0.10, w * 0.45, h * 0.45], fill=col)
-    d.pieslice([w * 0.02, h * 0.48, w * 0.54, h * 1.05], 180, 360, fill=col)
-    # Pessoa direita (atrás)
-    d.ellipse([w * 0.48, h * 0.06, w * 0.78, h * 0.42], fill=col)
-    d.pieslice([w * 0.35, h * 0.44, w * 0.90, h * 1.05], 180, 360, fill=col)
-    return im
-
-
-def _fb_search(size=(20, 20)):
-    im = Image.new("RGBA", size, (0, 0, 0, 0))
+    W, H = w * sc, h * sc
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    col = (2, 136, 209, 255)
-    d.ellipse([2, 2, 13, 13], outline=col, width=2)
-    d.line([(11, 11), (17, 17)], fill=col, width=2)
-    return im
+    col = _hex_to_rgba(color_hex)
+    stroke = max(2, int(round(1.6 * sc)))
+    # Pessoa principal à esquerda
+    d.ellipse([W * 0.14, H * 0.12, W * 0.48, H * 0.48], fill=col)
+    d.pieslice([W * 0.04, H * 0.52, W * 0.58, H * 1.10], 180, 360, fill=col)
+    # Pessoa secundária à direita
+    d.ellipse([W * 0.52, H * 0.18, W * 0.78, H * 0.46], fill=col)
+    d.pieslice([W * 0.44, H * 0.54, W * 0.94, H * 1.08], 180, 360, fill=col)
+    return im.resize((w, h), Image.Resampling.LANCZOS)
 
 
-def _fb_pencil(size=(18, 18)):
-    im = Image.new("RGBA", size, (0, 0, 0, 0))
+def _make_search_outline_img(size: int = 16, color_hex: str = _TEXT_DARK, master=None) -> ImageTk.PhotoImage:
+    """Ícone lupa outline 4x LANCZOS."""
+    sc = 4
+    S = size * sc
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    col = (25, 118, 210, 255)
-    d.polygon([(3, 12), (11, 4), (14, 7), (6, 15)], fill=col)
-    d.polygon([(1, 16), (3, 12), (6, 15)], fill=col)
+    col = _hex_to_rgba(color_hex)
+    st = max(2, int(round(1.55 * sc)))
+    d.ellipse([2 * sc, 2 * sc, 10.8 * sc, 10.8 * sc], outline=col, width=st)
+    d.line([(9.6 * sc, 9.6 * sc), (14 * sc, 14 * sc)], fill=col, width=st)
+    return ImageTk.PhotoImage(im.resize((size, size), Image.Resampling.LANCZOS), master=master)
+
+
+def _get_circle_pil(size: int, fill_hex: str, border_hex: str) -> Image.Image:
+    key = (int(size), fill_hex, border_hex)
+    im = _CIRCLE_PIL_CACHE.get(key)
+    if im is not None:
+        return im
+    sc = 4
+    S = int(size) * sc
+    raw = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(raw)
+    d.ellipse(
+        [sc * 0.5, sc * 0.5, S - 1 - sc * 0.5, S - 1 - sc * 0.5],
+        fill=_hex_to_rgba(fill_hex),
+        outline=_hex_to_rgba(border_hex),
+        width=max(2, sc),
+    )
+    im = raw.resize((int(size), int(size)), Image.Resampling.LANCZOS)
+    _CIRCLE_PIL_CACHE[key] = im
     return im
 
 
-def _fb_close(size=(16, 16)):
-    im = Image.new("RGBA", size, (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    col = (66, 66, 66, 255)
-    d.line([(2, 2), (14, 14)], fill=col, width=2)
-    d.line([(14, 2), (2, 14)], fill=col, width=2)
+def _get_pencil_pil(color_hex: str = _TEXT_DARK) -> Image.Image:
+    if color_hex in _PENCIL_PIL_CACHE:
+        return _PENCIL_PIL_CACHE[color_hex]
+    base_dir = sys._MEIPASS if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS") else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    p = os.path.join(base_dir, "assets", "icons", "icon_pencil_navy.png")
+    if os.path.exists(p):
+        try:
+            raw = Image.open(p).convert("RGBA")
+            bbox = raw.getbbox()
+            if bbox:
+                raw = raw.crop(bbox)
+            res = raw.resize((13, 13), Image.Resampling.LANCZOS)
+            alpha = res.split()[3]
+            r, g, b, _ = _hex_to_rgba(color_hex)
+            colored = Image.new("RGBA", res.size, (r, g, b, 255))
+            colored.putalpha(alpha)
+            _PENCIL_PIL_CACHE[color_hex] = colored
+            return colored
+        except Exception:
+            pass
+    # Fallback vetorial 4x LANCZOS
+    sc = 4
+    S = 14 * sc
+    raw = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(raw)
+    col = _hex_to_rgba(color_hex)
+    d.polygon([(3 * sc, 9.5 * sc), (9.8 * sc, 2.7 * sc), (11.7 * sc, 4.6 * sc), (4.9 * sc, 11.4 * sc)], fill=col)
+    d.polygon([(2 * sc, 12.2 * sc), (3 * sc, 9.5 * sc), (4.9 * sc, 11.4 * sc)], fill=col)
+    im = raw.resize((14, 14), Image.Resampling.LANCZOS)
+    _PENCIL_PIL_CACHE[color_hex] = im
     return im
 
 
-def _fb_filter(size=(24, 16)):
-    im = Image.new("RGBA", size, (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    col = (117, 117, 117, 255)
-    d.line([(3, 3), (21, 3)], fill=col, width=2)
-    d.line([(6, 8), (18, 8)], fill=col, width=2)
-    d.line([(9, 13), (15, 13)], fill=col, width=2)
-    return im
+def _client_initials(nome: str) -> str:
+    tokens = [t for t in re.findall(r"[A-Za-zÀ-ÿ0-9]+", str(nome or "").upper()) if t]
+    if not tokens:
+        return "CL"
+    if len(tokens) == 1:
+        return tokens[0][:2]
+    return f"{tokens[0][0]}{tokens[-1][0]}"
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Base de Dados Fiel à Imagem
-# ─────────────────────────────────────────────────────────────────────────────
+def _client_subtitle(cli: dict) -> str:
+    nome = str(cli.get("nome") or "").upper()
+    if "CONSUMIDOR FINAL" in nome:
+        return "Padrão do balcão"
+    tel = str(cli.get("telefone_celular") or cli.get("telefone_comercial") or "").strip()
+    obs = str(cli.get("observacoes") or "").strip()
+    cat = str(cli.get("categoria") or "").strip()
+    if obs and tel:
+        return f"{obs} • {tel}"
+    if tel:
+        if cat and cat.lower() != "padrão":
+            return f"{cat} • {tel}"
+        return tel
+    if obs:
+        return obs
+    if cat and cat.lower() != "padrão":
+        return f"Cliente {cat}"
+    return "Cliente cadastrado"
 
-CLIENTES_SAMPLE = [
-    {"id": 1, "nome": "Consumidor Final - Padrão", "editavel": False},
-    {"id": 2, "nome": "CLIENTE TESTE - DESCONTO",  "editavel": True},
-    {"id": 3, "nome": "CLIENTE TESTE",             "editavel": True},
-]
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Tooltip Estilo Material Design (ConnectPlug)
-# ─────────────────────────────────────────────────────────────────────────────
 
 class MaterialTooltip:
-    """
-    Tooltip elegante no padrão Material Design / ConnectPlug:
-    - Fundo cinza escuro (#616161)
-    - Cantos arredondados sutis (corner_radius=4)
-    - Texto em branco nítido (Roboto 11px)
-    - Posicionado centralizado abaixo do botão do lápis
-    """
+    """Tooltip discreto para o botão Editar."""
 
     def __init__(self, target_widget, text: str = "Editar"):
         self.target = target_widget
         self.text = text
         self.tip_window = None
 
-    def show(self, _=None):
+    def show_at(self, rx: int, ry: int):
         if self.tip_window or not self.target.winfo_exists():
             return
-
         try:
-            self.target.update_idletasks()
-            rx = self.target.winfo_rootx()
-            ry = self.target.winfo_rooty()
-            rw = self.target.winfo_width()
-            rh = self.target.winfo_height()
-
             self.tip_window = tw = tk.Toplevel(self.target)
             tw.wm_overrideredirect(True)
             tw.attributes("-topmost", True)
-
-            try:
-                import ctypes
-                top_id = self.target.winfo_toplevel().winfo_id()
-                ctypes.windll.user32.SetWindowLongPtrW(tw.winfo_id(), -8, top_id)
-            except Exception:
-                pass
-
-            frame = ctk.CTkFrame(
-                tw,
-                fg_color="#616161",
-                corner_radius=4,
-            )
-            frame.pack(fill="both", expand=True)
-
-            lbl = ctk.CTkLabel(
-                frame,
-                text=self.text,
-                font=ctk.CTkFont("Roboto", 11),
-                text_color="#FFFFFF",
-                padx=8,
-                pady=4,
+            _set_win32_owner(tw, self.target.winfo_toplevel())
+            lbl = tk.Label(
+                tw, text=self.text, font=_get_font(8.5, "semibold"),
+                fg="#FFFFFF", bg=_BRAND, padx=8, pady=3, bd=0,
             )
             lbl.pack()
-
             tw.update_idletasks()
             tw_w = tw.winfo_width()
             tw_h = tw.winfo_height()
-
-            # Centralizado horizontalmente abaixo do lápis
-            pos_x = rx + (rw // 2) - (tw_w // 2)
-            pos_y = ry + rh + 4
-            tw.geometry(f"{tw_w}x{tw_h}+{pos_x}+{pos_y}")
+            tw.geometry(f"{tw_w}x{tw_h}+{int(rx - tw_w // 2)}+{int(ry)}")
         except Exception:
             self.hide()
 
@@ -214,206 +186,234 @@ class MaterialTooltip:
             self.tip_window = None
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Linha de Cliente na Lista
-# ─────────────────────────────────────────────────────────────────────────────
+class ClienteItemWidget(tk.Canvas):
+    """Linha de cliente em Canvas único com avatar circular, lápis e hover com salto + destaque."""
 
-class ClienteItemWidget(tk.Frame):
-    """Linha única de cliente com ícone de grupo, nome e lápis de edição com tooltip."""
+    _HEIGHT = 62
 
-    def __init__(self, parent, cliente: dict, people_img, pencil_img,
-                 pencil_ctk_img=None, on_select=None, on_edit=None, **kw):
-        super().__init__(parent, bg="#FFFFFF", height=56, cursor="hand2", **kw)
-        self.pack_propagate(False)
-        self.cliente = cliente
+    def __init__(self, parent, cliente: dict, on_select=None, on_edit=None, em_atraso: bool = False, **kw):
+        super().__init__(parent, height=self._HEIGHT, bg=_BODY_BG, bd=0, highlightthickness=0, cursor="hand2")
+        self.cliente = dict(cliente or {})
         self._on_select = on_select
         self._on_edit = on_edit
-        self._bg_default = "#FFFFFF"
-        self._bg_hover   = "#F8FAFC"
+        self._em_atraso = bool(em_atraso)
+        self._editable = bool(self.cliente.get("editavel", True) or on_edit is not None)
+
+        self._row_hovered = False
+        self._edit_hovered = False
+        self._cur_dy = 0
+        self._target_dy = 0
+        self._anim_job = None
+        self._last_w = 0
+        hover_cache = getattr(parent, "_row_hover_cache", None)
+        if hover_cache is None:
+            hover_cache = {}
+            parent._row_hover_cache = hover_cache
+        self._hover_card_cache = hover_cache
+
+        icons = getattr(parent, "_row_icons", None)
+        if icons is None:
+            icons = {
+                "av_norm": ImageTk.PhotoImage(_get_circle_pil(38, _TILE_BG, _TILE_BD), master=parent),
+                "av_hov": ImageTk.PhotoImage(_get_circle_pil(38, "#F2F0E8", "#D4CFC4"), master=parent),
+                "av_late_norm": ImageTk.PhotoImage(_get_circle_pil(38, "#FEE2E2", "#EF4444"), master=parent),
+                "av_late_hov": ImageTk.PhotoImage(_get_circle_pil(38, "#FECACA", "#DC2626"), master=parent),
+                "ed_norm": ImageTk.PhotoImage(_get_box_pil_simple(32, 32, 9, _TILE_BG, _TILE_BD), master=parent),
+                "ed_hov": ImageTk.PhotoImage(_get_box_pil_simple(32, 32, 9, _BRAND, _BRAND), master=parent),
+                "pen_norm": ImageTk.PhotoImage(_get_pencil_pil(_TEXT_DARK), master=parent),
+                "pen_hov": ImageTk.PhotoImage(_get_pencil_pil("#FFFFFF"), master=parent),
+            }
+            parent._row_icons = icons
+        self._avatar_norm = icons["av_late_norm"] if self._em_atraso else icons["av_norm"]
+        self._avatar_hov = icons["av_late_hov"] if self._em_atraso else icons["av_hov"]
+        self._name_fg = "#DC2626" if self._em_atraso else _TEXT_DARK
+        self._initials_fg = "#B91C1C" if self._em_atraso else _TEXT_DARK
+        self._edit_norm = icons["ed_norm"]
+        self._edit_hov = icons["ed_hov"]
+        self._pencil_norm = icons["pen_norm"]
+        self._pencil_hov = icons["pen_hov"]
+
         self.tooltip = None
+        self._edit_bbox = (0, 0, 0, 0)
 
-        # Ícone de pessoas à esquerda
-        lbl_ico = tk.Label(self, image=people_img, bg="#FFFFFF", bd=0)
-        lbl_ico.pack(side="left", padx=(20, 16))
-        lbl_ico._img = people_img
-
-        # Nome do cliente
-        lbl_nome = tk.Label(
-            self,
-            text=cliente["nome"],
-            font=_get_font(13),
-            fg="#212121",
-            bg="#FFFFFF",
-            bd=0,
-            anchor="w",
+        cy = self._HEIGHT // 2 + 1
+        self._bg_card_id = self.create_image(14, 4, anchor="nw", state="hidden", tags=("row_lift",))
+        self._av_id = self.create_image(42, cy, image=self._avatar_norm, anchor="center", tags=("row_lift",))
+        self.create_text(
+            42, cy, text=_client_initials(self.cliente.get("nome", "")),
+            font=_get_font(9.8, "bold"), fill=self._initials_fg, anchor="center", tags=("row_lift",),
         )
-        lbl_nome.pack(side="left", fill="both", expand=True)
+        self._name_id = self.create_text(
+            72, 22, text=str(self.cliente.get("nome") or "").upper(),
+            font=_get_font(9.8, "bold"), fill=self._name_fg, anchor="w", tags=("row_lift",),
+        )
+        self._sub_id = self.create_text(
+            72, 41, text=_client_subtitle(self.cliente),
+            font=_get_font(8.5), fill=_TEXT_MUTED, anchor="w", tags=("row_lift",),
+        )
 
-        # Lápis de edição com badge circular e tooltip 'Editar'
-        self.btn_edit = None
-        if cliente.get("editavel", False):
-            if pencil_ctk_img:
-                self.btn_edit = ctk.CTkButton(
-                    self,
-                    image=pencil_ctk_img,
-                    text="",
-                    width=34,
-                    height=34,
-                    corner_radius=17,
-                    fg_color="transparent",
-                    hover_color="#E0E0E0",
-                    cursor="hand2",
-                    command=self._handle_edit,
-                )
-            else:
-                self.btn_edit = tk.Label(
-                    self,
-                    image=pencil_img,
-                    bg="#FFFFFF",
-                    bd=0,
-                    cursor="hand2",
-                )
-                self.btn_edit._img = pencil_img
-                self.btn_edit.bind("<Button-1>", lambda e: self._handle_edit())
+        self._ed_bg_id = None
+        self._ed_ico_id = None
+        if self._editable:
+            self._ed_bg_id = self.create_image(0, cy, image=self._edit_norm, anchor="center", tags=("row_lift",))
+            self._ed_ico_id = self.create_image(0, cy, image=self._pencil_norm, anchor="center", tags=("row_lift",))
 
-            self.btn_edit.pack(side="right", padx=(8, 20))
+        self.bind("<Configure>", self._on_configure)
+        self.bind("<Enter>", self._on_enter)
+        self.bind("<Motion>", self._on_motion)
+        self.bind("<Leave>", self._on_leave)
+        self.bind("<Button-1>", self._on_click)
+        self.bind("<Destroy>", self._on_destroy)
 
-            # Tooltip 'Editar' no padrão Material
-            self.tooltip = MaterialTooltip(self.btn_edit, text="Editar")
-            self.btn_edit.bind("<Enter>", self._on_pencil_enter, add="+")
-            self.btn_edit.bind("<Leave>", self._on_pencil_leave, add="+")
-
-        # Eventos de clique e hover na linha
-        for w in (self, lbl_ico, lbl_nome):
-            w.bind("<Button-1>", self._handle_click)
-            w.bind("<Enter>", self._on_enter)
-            w.bind("<Leave>", self._on_leave)
-
-        self.bind("<Destroy>", lambda _: self._on_destroy())
-
-    def _on_enter(self, _=None):
-        self.configure(bg=self._bg_hover)
-        for child in self.winfo_children():
+    def _cancel_anim(self):
+        if self._anim_job is not None:
             try:
-                if child != self.btn_edit:
-                    child.configure(bg=self._bg_hover)
+                self.after_cancel(self._anim_job)
             except Exception:
                 pass
+            self._anim_job = None
+
+    def _on_destroy(self, _=None):
+        self._cancel_anim()
+        if self.tooltip is not None:
+            self.tooltip.hide()
+
+    def _on_configure(self, event):
+        w = int(event.width or self.winfo_width() or 0)
+        if w < 100 or w == self._last_w:
+            return
+        self._last_w = w
+        if self._editable and self._ed_bg_id is not None:
+            ex = w - 34
+            ey = (self._HEIGHT // 2 + 1) + self._cur_dy
+            self.coords(self._ed_bg_id, ex, ey)
+            self.coords(self._ed_ico_id, ex, ey)
+            self._edit_bbox = (ex - 18, (self._HEIGHT // 2 + 1) - 18, ex + 18, (self._HEIGHT // 2 + 1) + 18)
+        if self._row_hovered:
+            self._apply_row_hover_card(w)
+
+    def _apply_row_hover_card(self, w: int):
+        im = self._hover_card_cache.get(w)
+        if im is None:
+            if len(self._hover_card_cache) > 6:
+                self._hover_card_cache.clear()
+            im = _make_box_img(
+                max(40, w - 28), self._HEIGHT - 6, 12,
+                _hex_to_rgba("#ECE9E0"), _hex_to_rgba("#E3DFD4"), 1.0, master=self,
+            )
+            self._hover_card_cache[w] = im
+        self.itemconfigure(self._bg_card_id, image=im, state="normal")
+
+    def _in_edit(self, x: int, y: int) -> bool:
+        if not self._editable:
+            return False
+        x0, y0, x1, y1 = self._edit_bbox
+        return x0 <= x <= x1 and (y0 + self._cur_dy) <= y <= (y1 + self._cur_dy)
+
+    def _step_jump(self):
+        self._cancel_anim()
+        if not self.winfo_exists():
+            return
+        diff = self._target_dy - self._cur_dy
+        if diff == 0:
+            return
+        step = -1 if diff < 0 else 1
+        self.move("row_lift", 0, step)
+        self._cur_dy += step
+        if self._cur_dy != self._target_dy:
+            self._anim_job = self.after(14, self._step_jump)
+
+    def _set_hover_state(self, row_hov: bool, edit_hov: bool):
+        if row_hov == self._row_hovered and edit_hov == self._edit_hovered:
+            return
+        self._cancel_anim()
+        self._row_hovered = row_hov
+        self._edit_hovered = edit_hov
+        new_dy = -1 if row_hov else 0
+        diff = new_dy - self._cur_dy
+        self._cur_dy = new_dy
+        self._target_dy = new_dy
+        if diff:
+            self.move("row_lift", 0, diff)
+
+        w = int(self.winfo_width() or self._last_w or 0)
+        if row_hov and w >= 100:
+            self._apply_row_hover_card(w)
+            self.itemconfigure(self._av_id, image=self._avatar_hov)
+            self.itemconfigure(self._name_id, fill=self._name_fg)
+        else:
+            self.itemconfigure(self._bg_card_id, state="hidden")
+            self.itemconfigure(self._av_id, image=self._avatar_norm)
+            self.itemconfigure(self._name_id, fill=self._name_fg)
+
+        if self._editable and self._ed_bg_id is not None:
+            if edit_hov:
+                self.itemconfigure(self._ed_bg_id, image=self._edit_hov)
+                self.itemconfigure(self._ed_ico_id, image=self._pencil_hov)
+                ex = (self._edit_bbox[0] + self._edit_bbox[2]) // 2
+                rx = self.winfo_rootx() + ex
+                ry = self.winfo_rooty() + self._HEIGHT - 2
+                if self.tooltip is None:
+                    self.tooltip = MaterialTooltip(self, text="Editar")
+                self.tooltip.show_at(rx, ry)
+            else:
+                self.itemconfigure(self._ed_bg_id, image=self._edit_norm)
+                self.itemconfigure(self._ed_ico_id, image=self._pencil_norm)
+                if self.tooltip is not None:
+                    self.tooltip.hide()
+
+    def _on_enter(self, event):
+        self._set_hover_state(True, self._in_edit(event.x, event.y))
+
+    def _on_motion(self, event):
+        self._set_hover_state(True, self._in_edit(event.x, event.y))
 
     def _on_leave(self, _=None):
-        self.configure(bg=self._bg_default)
-        for child in self.winfo_children():
-            try:
-                if child != self.btn_edit:
-                    child.configure(bg=self._bg_default)
-            except Exception:
-                pass
+        self._set_hover_state(False, False)
 
-    def _on_pencil_enter(self, _=None):
-        if self.tooltip:
-            self.tooltip.show()
-
-    def _on_pencil_leave(self, _=None):
-        if self.tooltip:
+    def _on_click(self, event):
+        if self.tooltip is not None:
             self.tooltip.hide()
-
-    def _handle_click(self, _=None):
-        if self.tooltip:
-            self.tooltip.hide()
+        if self._in_edit(event.x, event.y):
+            if self._on_edit:
+                self._on_edit(self.cliente)
+            return
         if self._on_select:
             self._on_select(self.cliente)
 
-    def _handle_edit(self, event=None):
-        if self.tooltip:
-            self.tooltip.hide()
-        if self._on_edit:
-            self._on_edit(self.cliente)
-        return "break"
 
-    def _on_destroy(self):
-        if self.tooltip:
-            self.tooltip.hide()
+def _make_box_pil_simple(w: int, h: int, r: int, fill_hex: str, bd_hex: str) -> Image.Image:
+    sc = 4
+    W, H = w * sc, h * sc
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle(
+        [0, 0, W - 1, H - 1],
+        radius=r * sc,
+        fill=_hex_to_rgba(fill_hex),
+        outline=_hex_to_rgba(bd_hex),
+        width=max(2, sc),
+    )
+    return im.resize((w, h), Image.Resampling.LANCZOS)
 
 
+def _get_box_pil_simple(w: int, h: int, r: int, fill_hex: str, bd_hex: str) -> Image.Image:
+    return _make_box_pil_simple(w, h, r, fill_hex, bd_hex)
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Funções utilitárias de gerenciamento de janelas no Windows
-# ─────────────────────────────────────────────────────────────────────────────
 
 def _bring_to_foreground(window):
-    """Garante que a janela informada seja trazida ao primeiro plano no Windows."""
+    """Garante janela ativa sem forçar recomposição -topmost duplicada no DWM."""
     try:
         window.lift()
-        window.attributes("-topmost", True)
-        window.attributes("-topmost", False)
-        window.focus_force()
     except Exception:
         pass
 
-
-def _set_win32_owner(child_window, parent_window):
-    """
-    Define a janela pai como proprietária (owner) Win32 da janela filha.
-    No Windows, janelas com overrideredirect(True) perdem o vínculo de owner,
-    flutuando sobre outros programas (como VS Code) ou ficando fora de ordem.
-
-    Ao definir GWLP_HWNDPARENT:
-    - O modal e o scrim pertencem à janela principal do PDV.
-    - Se outro aplicativo estiver ativo e o usuário clicar no PDV,
-      a janela principal do PDV vem para a frente de tudo junto com o modal.
-    - Se o usuário alternar para outro aplicativo, o PDV e o modal vão para trás
-      juntos, sem deixar o modal flutuando sobre outras janelas.
-    """
-    try:
-        if sys.platform != "win32":
-            return
-        import ctypes
-        from ctypes import wintypes
-        u32 = ctypes.windll.user32
-
-        def _get_hwnd(w):
-            w.update_idletasks()
-            hwnd = w.winfo_id()
-            root_hwnd = u32.GetAncestor(hwnd, 2)  # GA_ROOT = 2
-            if root_hwnd:
-                return root_hwnd
-            p = u32.GetParent(hwnd)
-            while p:
-                hwnd = p
-                p = u32.GetParent(hwnd)
-            return hwnd
-
-        p_hwnd = _get_hwnd(parent_window)
-        c_hwnd = _get_hwnd(child_window)
-        if not p_hwnd or not c_hwnd:
-            return
-
-        GWLP_HWNDPARENT = -8
-        set_long = getattr(u32, "SetWindowLongPtrW", u32.SetWindowLongW)
-        set_long.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
-        set_long.restype = ctypes.c_ssize_t
-        set_long(c_hwnd, GWLP_HWNDPARENT, p_hwnd)
-    except Exception:
-        pass
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Popup Modal Principal
-# ─────────────────────────────────────────────────────────────────────────────
 
 class ClientesPopup:
-    """
-    Modal de Clientes fiel à referência ConnectPlug:
-    - Largura ~792px, Altura ~592px
-    - Backdrop escurecido semi-transparente
-    - Busca com placeholder 'Buscar' e lupa azul à direita
-    - Lista de clientes com ícone de grupo e lápis azul
-    - Linhas horizontais decrescentes de filtro centralizadas
-    - Rodapé com CANCELAR (ESC) | + NOVO CLIENTE (INSERT)
-    """
+    """Modal moderno de seleção e busca de Clientes no padrão visual da aplicação."""
 
-    WIDTH  = 792
-    HEIGHT = 592
+    WIDTH = 740
+    HEIGHT = 458
 
     def __init__(self, parent, on_select=None, on_novo=None, on_edit=None, on_close=None):
         self._parent = parent
@@ -421,65 +421,67 @@ class ClientesPopup:
         self._on_novo = on_novo
         self._on_edit = on_edit
         self._on_close = on_close
-        self._all_clientes = [c for c in get_all_clientes() if c.get("ativo", True)]
-        self._items_widgets = []
+
+        raw = [c for c in get_all_clientes() if isinstance(c, dict) and c.get("ativo", True)]
+        # Mantém CONSUMIDOR FINAL - PADRÃO no topo para seleção imediata no balcão
+        raw.sort(key=lambda c: (0 if "CONSUMIDOR FINAL" in str(c.get("nome", "")).upper() else 1, c.get("id", 0)))
+        self._all_clientes = raw
+        try:
+            from data.clientes_credito_db import get_clientes_em_atraso_keys
+            self._atraso_ids, self._atraso_nomes = get_clientes_em_atraso_keys()
+        except Exception:
+            self._atraso_ids, self._atraso_nomes = set(), set()
+        self._items_widgets: list[ClienteItemWidget] = []
         self._filtered_clientes = []
         self._is_closed = False
+        self._search_focused = False
+        self._search_box_cache = {}
+        self._is_placeholder = True
 
-        # Garante que a aplicação principal (PDV) venha para a frente de tudo no Windows
         _bring_to_foreground(self._parent)
 
-        # Carrega os ícones oficiais fiéis à foto
-        self._ico_people_hdr = _load_icon("modal_people.png", _fb_people, (24, 20))
-        self._ico_people_row = _load_icon("modal_people.png", _fb_people, (22, 18))
-        self._ico_search     = _load_icon("modal_search.png", _fb_search, (20, 20))
-        self._ico_pencil     = _load_icon("modal_pencil.png", _fb_pencil, (18, 18))
-        self._ico_pencil_ctk = _load_ctk_icon("modal_pencil.png", _fb_pencil, (18, 18))
-        self._ico_filter     = _load_icon("modal_filter.png", _fb_filter, (24, 16))
-        self._ico_close      = _load_icon("modal_close.png",  _fb_close,  (16, 16))
+        self._parent.update_idletasks()
+        prx = self._parent.winfo_rootx()
+        pry = self._parent.winfo_rooty()
+        prw = self._parent.winfo_width()
+        prh = self._parent.winfo_height()
 
-        # 1. Scrim (fundo escurecido semi-transparente sobre o PDV)
-        self._scrim = tk.Toplevel(self._parent)
-        self._scrim.attributes("-alpha", 0.45)
-        self._scrim.configure(bg="#000000")
-        self._scrim.overrideredirect(True)
-        self._update_scrim_geometry()
-        _set_win32_owner(self._scrim, self._parent)
-        def _on_scrim_clicked(_=None):
-            self.close()
-        self._scrim.bind("<Button-1>", _on_scrim_clicked)
+        # 1. Scrim semi-transparente sobre a janela principal (retirado antes de montar)
+        self._scrim = create_modal_scrim(self._parent, alpha=0.40, bg="#000000")
+        self._scrim.bind("<Button-1>", lambda _e: self.close())
 
-        # 2. Janela do Popup Modal
+        # 2. Janela do Modal com cantos arredondados e sombra externa RGBA
         self.top = tk.Toplevel(self._parent)
+        self.top.withdraw()
         self.top.overrideredirect(True)
-        self.top.configure(bg="#FFFFFF")
-        self._center_popup()
+        self.top.configure(bg=_BODY_BG)
+        rx = prx + (prw - self.WIDTH) // 2
+        ry = pry + (prh - self.HEIGHT) // 2
+        self.top.geometry(f"{self.WIDTH}x{self.HEIGHT}+{rx}+{ry}")
         _set_win32_owner(self.top, self._parent)
 
-        # Constrói o visual idêntico à foto
+        self._sh_mgr = _LayeredPopupShadow(self.top, self._parent)
         self._build_ui()
 
-        # Ordena: scrim embaixo, popup em cima
-        self._scrim.lift(self._parent)
-        self.top.lift(self._scrim)
+        present_rounded_popup(
+            self.top, self._parent, rx, ry, self.WIDTH, self.HEIGHT,
+            radius=16, scrim=self._scrim, shadow=self._sh_mgr, focus_pop=True,
+        )
 
-        # Foco e ativação modal (sem grab_set para que cliques no scrim possam ativar a janela pai no Windows)
-        self.top.focus_force()
-
-        # Quando o app pai recupera foco, mantém o modal ordenado à frente
-        def _on_parent_focus(e=None):
+        def _on_parent_focus(_e=None):
             if getattr(self, "_is_closed", False):
                 return
             try:
                 self._scrim.lift(self._parent)
-                self.top.lift(self._scrim)
+                if self._sh_mgr._sh_win is not None and self._sh_mgr._sh_win.winfo_exists():
+                    self._sh_mgr._sh_win.lift(self._scrim)
+                    self.top.lift(self._sh_mgr._sh_win)
+                else:
+                    self.top.lift(self._scrim)
             except Exception:
                 pass
 
         self._focus_bind_id = self._parent.bind("<FocusIn>", _on_parent_focus, add="+")
-        self._focus_binding = _on_parent_focus
-
-        # Atalhos de teclado
         self.top.bind("<Escape>", lambda _: self.close())
         self.top.bind("<Insert>", lambda _: self._handle_novo())
         self.top.bind("<Return>", lambda _: self._select_top_item())
@@ -492,253 +494,226 @@ class ClientesPopup:
         rh = self._parent.winfo_height()
         self._scrim.geometry(f"{rw}x{rh}+{rx}+{ry}")
 
-    def _center_popup(self):
+    def _compute_center_pos(self) -> tuple[int, int]:
         self._parent.update_idletasks()
         rx = self._parent.winfo_rootx()
         ry = self._parent.winfo_rooty()
         rw = self._parent.winfo_width()
         rh = self._parent.winfo_height()
-        x = rx + (rw - self.WIDTH) // 2
-        y = ry + (rh - self.HEIGHT) // 2
-        self.top.geometry(f"{self.WIDTH}x{self.HEIGHT}+{x}+{y}")
+        return rx + (rw - self.WIDTH) // 2, ry + (rh - self.HEIGHT) // 2
 
     def _build_ui(self):
-        # ── Borda externa (Drop shadow sutil) ─────────────────────────────────
-        border_frame = tk.Frame(self.top, bg="#D0D7E0", bd=0)
-        border_frame.pack(fill="both", expand=True)
+        shell = tk.Frame(self.top, bg=_DIVIDER, bd=0)
+        shell.pack(fill="both", expand=True)
 
-        inner = tk.Frame(border_frame, bg="#FFFFFF", bd=0)
+        inner = tk.Frame(shell, bg=_BODY_BG, bd=0)
         inner.pack(fill="both", expand=True, padx=1, pady=1)
 
         # ── 1. Cabeçalho ──────────────────────────────────────────────────────
-        header = tk.Frame(inner, bg="#FFFFFF", height=66)
+        header = tk.Frame(inner, bg=_HDR_BG, height=62)
         header.pack(fill="x")
         header.pack_propagate(False)
 
-        # Ícone de pessoas
-        lbl_hico = tk.Label(header, image=self._ico_people_hdr, bg="#FFFFFF", bd=0)
-        lbl_hico.pack(side="left", padx=(18, 10))
+        self._ico_people_hdr = ImageTk.PhotoImage(_load_people_outline_pil((20, 18), "#64748B"), master=header)
+        tk.Label(header, image=self._ico_people_hdr, bg=_HDR_BG, bd=0).pack(side="left", padx=(22, 10))
+        tk.Label(
+            header, text="Clientes", font=_get_font(13, "semibold"),
+            fg=_TEXT_DARK, bg=_HDR_BG, bd=0,
+        ).pack(side="left")
 
-        # Título "Clientes"
-        lbl_title = tk.Label(
-            header,
-            text="Clientes",
-            font=_get_font(19),
-            fg="#212121",
-            bg="#FFFFFF",
-            bd=0,
-        )
-        lbl_title.pack(side="left")
+        # Botão pill "Fechar" à direita
+        close_cv = tk.Canvas(header, width=68, height=34, bg=_HDR_BG, bd=0, highlightthickness=0, cursor="hand2")
+        close_cv.pack(side="right", padx=20)
+        close_norm = _make_box_img(68, 34, 9, _hex_to_rgba(_TILE_BG), _hex_to_rgba(_TILE_BD), 1.0, master=close_cv)
+        close_hov = _make_box_img(68, 34, 9, _hex_to_rgba("#EFECE3"), _hex_to_rgba("#B8B3A8"), 1.0, master=close_cv)
+        self._close_refs = (close_norm, close_hov)
+        cbg_id = close_cv.create_image(0, 0, image=close_norm, anchor="nw")
+        close_cv.create_text(34, 17, text="Fechar", font=_get_font(9, "bold"), fill=_TEXT_DARK, anchor="center")
+        close_cv.bind("<Enter>", lambda _e: close_cv.itemconfigure(cbg_id, image=close_hov))
+        close_cv.bind("<Leave>", lambda _e: close_cv.itemconfigure(cbg_id, image=close_norm))
+        close_cv.bind("<Button-1>", lambda _e: self.close())
 
-        # Botão Fechar ✕ — container circular com hover limpo
-        close_wrap = tk.Frame(header, bg="#FFFFFF", width=36, height=36, cursor="hand2")
-        close_wrap.pack(side="right", padx=16, pady=14)
-        close_wrap.pack_propagate(False)
+        tk.Frame(inner, bg=_DIVIDER, height=1).pack(fill="x")
 
-        btn_close = tk.Label(
-            close_wrap,
-            text="✕",
-            font=_get_font(14),
-            fg="#757575",
-            bg="#FFFFFF",
-            bd=0,
-            cursor="hand2",
-        )
-        btn_close.place(relx=0.5, rely=0.5, anchor="center")
+        # ── 2. Campo de Busca arredondado ─────────────────────────────────────
+        search_wrap = tk.Frame(inner, bg=_BODY_BG)
+        search_wrap.pack(fill="x", padx=20, pady=(16, 10))
 
-        def _close_enter(_=None):
-            close_wrap.configure(bg="#F1F5F9")
-            btn_close.configure(bg="#F1F5F9", fg="#1A202C")
+        self._search_cv = tk.Canvas(search_wrap, height=44, bg=_BODY_BG, bd=0, highlightthickness=0)
+        self._search_cv.pack(fill="x")
+        self._search_cv.bind("<Configure>", lambda _e: self._draw_search_box())
+        self._search_cv.bind("<Button-1>", lambda _e: self._entry.focus_set())
 
-        def _close_leave(_=None):
-            close_wrap.configure(bg="#FFFFFF")
-            btn_close.configure(bg="#FFFFFF", fg="#757575")
+        self._ico_search = _make_search_outline_img(16, _TEXT_DARK, master=self._search_cv)
+        self._search_cv.create_image(22, 22, image=self._ico_search, anchor="center", tags=("ico",))
 
-        for w in (close_wrap, btn_close):
-            w.bind("<Button-1>", lambda _: self.close())
-            w.bind("<Enter>", _close_enter)
-            w.bind("<Leave>", _close_leave)
-
-        # Linha divisória abaixo do cabeçalho
-        tk.Frame(inner, bg="#E0E0E0", height=1).pack(fill="x")
-
-        # ── 2. Campo de Busca ─────────────────────────────────────────────────
-        search_wrap = tk.Frame(inner, bg="#FFFFFF")
-        search_wrap.pack(fill="x", padx=16, pady=(16, 16))
-
-        # Borda sutil de 1px ao redor da busca
-        search_border = tk.Frame(search_wrap, bg="#D0D5DD", bd=0, height=44)
-        search_border.pack(fill="x")
-        search_border.pack_propagate(False)
-
-        search_box = tk.Frame(search_border, bg="#FFFFFF", bd=0)
-        search_box.pack(fill="both", expand=True, padx=1, pady=1)
-
-        # Campo de entrada
         self._search_var = tk.StringVar()
         self._entry = tk.Entry(
-            search_box,
+            self._search_cv,
             textvariable=self._search_var,
-            font=_get_font(13),
-            fg="#94A3B8",
+            font=_get_font(10),
+            fg="#7C8492",
             bg="#FFFFFF",
             bd=0,
             highlightthickness=0,
-            insertbackground="#1976D2",
+            insertbackground=_BRAND,
             insertwidth=2,
         )
-        self._entry.pack(side="left", fill="both", expand=True, padx=(12, 4), pady=6)
-        self._entry.insert(0, "Buscar")
+        self._entry.place(x=40, y=11, relwidth=1.0, width=-56, height=22)
+        self._entry.insert(0, "Buscar por nome ou telefone...")
         self._is_placeholder = True
 
         self._entry.bind("<FocusIn>", self._on_search_focus_in)
         self._entry.bind("<FocusOut>", self._on_search_focus_out)
         self._search_var.trace_add("write", lambda *_: self._filter_clientes())
 
-        # Lupa azul à direita
-        lbl_lupa = tk.Label(search_box, image=self._ico_search, bg="#FFFFFF", bd=0)
-        lbl_lupa.pack(side="right", padx=(4, 12))
+        # ── 3. Rodapé dividido (empacotado antes da lista com altura fixa 55px) ──
+        footer_wrap = tk.Frame(inner, bg=_BODY_BG, height=55)
+        footer_wrap.pack(fill="x", side="bottom")
+        footer_wrap.pack_propagate(False)
+        tk.Frame(footer_wrap, bg=_DIVIDER, height=1).pack(fill="x")
 
-        # ── 3. Lista de Clientes ──────────────────────────────────────────────
-        list_container = tk.Frame(inner, bg="#FFFFFF")
-        list_container.pack(fill="both", expand=True, pady=(6, 0))
+        footer = tk.Frame(footer_wrap, bg=_TILE_BG, height=54)
+        footer.pack(fill="x")
+        footer.pack_propagate(False)
+        footer.columnconfigure(0, weight=1, uniform="cli_foot")
+        footer.columnconfigure(1, weight=1, uniform="cli_foot")
+        footer.rowconfigure(0, weight=1)
 
-        # Canvas para scroll suave
-        self._canvas = tk.Canvas(list_container, bg="#FFFFFF", bd=0, highlightthickness=0)
+        # Metade esquerda: CANCELAR (ESC)
+        self._cancel_cv = tk.Canvas(footer, height=54, bg=_TILE_BG, bd=0, highlightthickness=0, cursor="hand2")
+        self._cancel_cv.grid(row=0, column=0, sticky="nsew")
+        self._cancel_lbls = None
+        def _draw_cancel(_e=None):
+            cw = int(self._cancel_cv.winfo_width() or 360)
+            ch = int(self._cancel_cv.winfo_height() or 54)
+            self._cancel_cv.delete("all")
+            self._cancel_cv.create_text(cw / 2.0 - 20, ch / 2.0, text="CANCELAR", font=_get_font(9.5, "bold"), fill=_TEXT_DARK, anchor="center")
+            self._cancel_cv.create_text(cw / 2.0 + 36, ch / 2.0, text="(ESC)", font=_get_font(9), fill="#334155", anchor="center")
+        self._cancel_cv.bind("<Configure>", _draw_cancel)
+        self._cancel_cv.bind("<Enter>", lambda _e: self._cancel_cv.configure(bg="#EFECE3"))
+        self._cancel_cv.bind("<Leave>", lambda _e: self._cancel_cv.configure(bg=_TILE_BG))
+        self._cancel_cv.bind("<Button-1>", lambda _e: self.close())
+
+        # Metade direita: + NOVO CLIENTE (INSERT) em azul oficial (#0B1B33)
+        self._novo_cv = tk.Canvas(footer, height=54, bg=_BRAND, bd=0, highlightthickness=0, cursor="hand2")
+        self._novo_cv.grid(row=0, column=1, sticky="nsew")
+        def _draw_novo(_e=None):
+            cw = int(self._novo_cv.winfo_width() or 360)
+            ch = int(self._novo_cv.winfo_height() or 54)
+            self._novo_cv.delete("all")
+            self._novo_cv.create_text(cw / 2.0 - 28, ch / 2.0, text="+ NOVO CLIENTE", font=_get_font(9.5, "bold"), fill="#FFFFFF", anchor="center")
+            self._novo_cv.create_text(cw / 2.0 + 58, ch / 2.0, text="(INSERT)", font=_get_font(9), fill="#CBD5E1", anchor="center")
+        self._novo_cv.bind("<Configure>", _draw_novo)
+        self._novo_cv.bind("<Enter>", lambda _e: self._novo_cv.configure(bg=_BRAND_HOVER))
+        self._novo_cv.bind("<Leave>", lambda _e: self._novo_cv.configure(bg=_BRAND))
+        self._novo_cv.bind("<Button-1>", lambda _e: self._handle_novo())
+
+        # ── 4. Lista de Clientes rolável ──────────────────────────────────────
+        list_container = tk.Frame(inner, bg=_BODY_BG)
+        list_container.pack(fill="both", expand=True, pady=(0, 6))
+
+        self._sb = _ThinScrollbar(list_container, bg=_BODY_BG, width=8)
+        self._sb.pack(side="right", fill="y", padx=(0, 4), pady=4)
+
+        self._canvas = tk.Canvas(list_container, bg=_BODY_BG, bd=0, highlightthickness=0)
         self._canvas.pack(side="left", fill="both", expand=True)
+        self._canvas.configure(yscrollcommand=self._sb.set)
+        self._sb._cmd = self._canvas.yview
 
-        self._list_frame = tk.Frame(self._canvas, bg="#FFFFFF")
+        self._list_frame = tk.Frame(self._canvas, bg=_BODY_BG)
         self._canvas_win = self._canvas.create_window((0, 0), window=self._list_frame, anchor="nw")
 
         self._list_frame.bind("<Configure>", lambda _: self._canvas.configure(scrollregion=self._canvas.bbox("all")))
         self._canvas.bind("<Configure>", lambda e: self._canvas.itemconfig(self._canvas_win, width=e.width))
-        self._canvas.bind("<MouseWheel>", lambda e: self._canvas.yview_scroll(-1 * (e.delta // 120), "units"))
+        self._canvas.bind("<MouseWheel>", self._on_wheel)
 
-        # Renderiza lista inicial
         self._render_list(self._all_clientes)
 
-        # ── 4. Rodapé ─────────────────────────────────────────────────────────
-        # Linha divisória antes do rodapé
-        tk.Frame(inner, bg="#E0E0E0", height=1).pack(fill="x", side="bottom")
+    def _draw_search_box(self):
+        cw = int(self._search_cv.winfo_width() or 680)
+        if cw < 32:
+            cw = 680
+        b_col = _BRAND if self._search_focused else _TILE_BD
+        b_px = 1.4 if self._search_focused else 1.0
+        key = (cw, b_col)
+        im = self._search_box_cache.get(key)
+        if im is None:
+            if len(self._search_box_cache) > 8:
+                self._search_box_cache.clear()
+            im = _make_box_img(cw, 44, 10, (255, 255, 255, 255), _hex_to_rgba(b_col), b_px, master=self._search_cv)
+            self._search_box_cache[key] = im
+        self._search_cv.delete("box")
+        self._search_cv.create_image(0, 0, image=im, anchor="nw", tags=("box",))
+        self._search_cv.tag_lower("box")
+        self._search_cv.tag_raise("ico")
 
-        footer = tk.Frame(inner, bg="#F5F5F5", height=56)
-        footer.pack(fill="x", side="bottom")
-        footer.pack_propagate(False)
-
-        # Linha divisória vertical no centro do rodapé
-        tk.Frame(footer, bg="#E0E0E0", width=1).place(relx=0.5, y=0, height=56)
-
-        # Botão Esquerdo: CANCELAR (ESC)
-        self._btn_cancel = tk.Frame(footer, bg="#F5F5F5", cursor="hand2")
-        self._btn_cancel.place(x=0, y=0, relwidth=0.5, height=56)
-
-        box_cancel = tk.Frame(self._btn_cancel, bg="#F5F5F5")
-        box_cancel.place(relx=0.5, rely=0.5, anchor="center")
-
-        lbl_c1 = tk.Label(box_cancel, text="CANCELAR", font=_get_font(11, "bold"), fg="#212121", bg="#F5F5F5")
-        lbl_c1.pack(side="left")
-        lbl_c2 = tk.Label(box_cancel, text=" (ESC)", font=_get_font(10), fg="#757575", bg="#F5F5F5")
-        lbl_c2.pack(side="left")
-
-        for w in (self._btn_cancel, box_cancel, lbl_c1, lbl_c2):
-            w.bind("<Button-1>", lambda _: self.close())
-            w.bind("<Enter>", lambda _: self._set_cancel_hover(True, box_cancel, lbl_c1, lbl_c2))
-            w.bind("<Leave>", lambda _: self._set_cancel_hover(False, box_cancel, lbl_c1, lbl_c2))
-
-        # Botão Direito: + NOVO CLIENTE (INSERT)
-        self._btn_novo = tk.Frame(footer, bg="#FFFFFF", cursor="hand2")
-        self._btn_novo.place(relx=0.5, y=0, relwidth=0.5, height=56)
-
-        box_novo = tk.Frame(self._btn_novo, bg="#FFFFFF")
-        box_novo.place(relx=0.5, rely=0.5, anchor="center")
-
-        lbl_n_plus = tk.Label(box_novo, text="+", font=_get_font(14, "bold"), fg="#4CAF50", bg="#FFFFFF")
-        lbl_n_plus.pack(side="left")
-        lbl_n_txt  = tk.Label(box_novo, text=" NOVO CLIENTE", font=_get_font(11, "bold"), fg="#424242", bg="#FFFFFF")
-        lbl_n_txt.pack(side="left")
-        lbl_n_sc   = tk.Label(box_novo, text=" (INSERT)", font=_get_font(10), fg="#757575", bg="#FFFFFF")
-        lbl_n_sc.pack(side="left")
-
-        for w in (self._btn_novo, box_novo, lbl_n_plus, lbl_n_txt, lbl_n_sc):
-            w.bind("<Button-1>", lambda _: self._handle_novo())
-            w.bind("<Enter>", lambda _: self._set_novo_hover(True, box_novo, lbl_n_plus, lbl_n_txt, lbl_n_sc))
-            w.bind("<Leave>", lambda _: self._set_novo_hover(False, box_novo, lbl_n_plus, lbl_n_txt, lbl_n_sc))
-
-    # ── Hover Helpers ─────────────────────────────────────────────────────────
-
-    def _set_cancel_hover(self, hover: bool, box, l1, l2):
-        bg = "#EAEAEA" if hover else "#F5F5F5"
-        self._btn_cancel.configure(bg=bg)
-        box.configure(bg=bg)
-        l1.configure(bg=bg)
-        l2.configure(bg=bg)
-
-    def _set_novo_hover(self, hover: bool, box, l1, l2, l3):
-        bg = "#F5FAF5" if hover else "#FFFFFF"
-        self._btn_novo.configure(bg=bg)
-        box.configure(bg=bg)
-        l1.configure(bg=bg)
-        l2.configure(bg=bg)
-        l3.configure(bg=bg)
-
-    # ── Busca e Filtro ────────────────────────────────────────────────────────
+    def _on_wheel(self, event):
+        scroll_canvas_wheel(self._canvas, event, step_scale=0.45, sync_idle=False)
 
     def _on_search_focus_in(self, _=None):
+        self._search_focused = True
         if self._is_placeholder:
             self._entry.delete(0, "end")
-            self._entry.configure(fg="#212121")
+            self._entry.configure(fg=_TEXT_DARK)
             self._is_placeholder = False
+        self._draw_search_box()
 
     def _on_search_focus_out(self, _=None):
+        self._search_focused = False
         if not self._entry.get().strip():
-            self._entry.insert(0, "Buscar")
-            self._entry.configure(fg="#94A3B8")
+            self._entry.insert(0, "Buscar por nome ou telefone...")
+            self._entry.configure(fg="#7C8492")
             self._is_placeholder = True
+        self._draw_search_box()
 
     def _filter_clientes(self):
-        if self._is_placeholder:
-            termo = ""
-        else:
-            termo = self._search_var.get().strip().lower()
-
+        termo = "" if self._is_placeholder else self._search_var.get().strip().lower()
         if termo:
-            filtrados = [c for c in self._all_clientes if termo in c["nome"].lower()]
+            filtrados = [
+                c for c in self._all_clientes
+                if (
+                    termo in str(c.get("nome", "")).lower()
+                    or termo in str(c.get("telefone_celular", "")).lower()
+                    or termo in str(c.get("telefone_comercial", "")).lower()
+                    or termo in str(c.get("cpf", "")).lower()
+                    or termo in str(c.get("observacoes", "")).lower()
+                )
+            ]
         else:
             filtrados = self._all_clientes
-
         self._render_list(filtrados)
 
     def _render_list(self, clientes):
-        """Redesenha as linhas de clientes e o ícone de filtro central."""
         for child in self._list_frame.winfo_children():
             child.destroy()
         self._items_widgets.clear()
         self._filtered_clientes = clientes
 
+        if not clientes:
+            tk.Label(
+                self._list_frame, text="Nenhum cliente encontrado.",
+                font=_get_font(9.8), fg=_TEXT_MUTED, bg=_BODY_BG, pady=28,
+            ).pack(fill="x")
+            return
+
         for cli in clientes:
+            cid = cli.get("id")
+            cid_s = str(cid).strip() if cid is not None and str(cid).strip() != "" else ""
+            nm_k = " ".join(str(cli.get("nome") or "").strip().lower().split())
+            is_atr = (cid_s in self._atraso_ids) or (nm_k in self._atraso_nomes)
             item = ClienteItemWidget(
                 self._list_frame,
                 cliente=cli,
-                people_img=self._ico_people_row,
-                pencil_img=self._ico_pencil,
-                pencil_ctk_img=self._ico_pencil_ctk,
                 on_select=self._handle_select,
                 on_edit=self._handle_edit,
+                em_atraso=is_atr,
             )
-            item.pack(fill="x")
+            item.pack(fill="x", pady=1)
+            item.bind("<MouseWheel>", self._on_wheel, add="+")
             self._items_widgets.append(item)
 
-        # Ícone de filtro centralizado abaixo dos clientes (três barras)
-        lbl_filter = tk.Label(
-            self._list_frame,
-            image=self._ico_filter,
-            bg="#FFFFFF",
-            bd=0,
-        )
-        lbl_filter.pack(anchor="center", pady=(24, 20))
-        lbl_filter._img = self._ico_filter
-
-    # ── Ações ─────────────────────────────────────────────────────────────────
+        self._canvas.yview_moveto(0.0)
 
     def _select_top_item(self):
         if self._filtered_clientes:
@@ -760,7 +735,6 @@ class ClientesPopup:
             self._on_novo()
 
     def close(self):
-        """Fecha o modal e destrói o scrim."""
         if getattr(self, "_is_closed", False):
             return
         self._is_closed = True
@@ -776,31 +750,26 @@ class ClientesPopup:
                     item.tooltip.hide()
             except Exception:
                 pass
-
-        try:
-            if hasattr(self.top, "grab_release"):
-                self.top.grab_release()
-        except Exception:
-            pass
-
+        if getattr(self, "_sh_mgr", None) is not None:
+            try:
+                self._sh_mgr.destroy()
+            except Exception:
+                pass
         try:
             self.top.destroy()
         except Exception:
             pass
-
         try:
             if getattr(self, "_scrim", None):
                 self._scrim.destroy()
         except Exception:
             pass
         self._scrim = None
-
         try:
             self._parent.lift()
             self._parent.focus_force()
             self._parent.focus_set()
         except Exception:
             pass
-
         if self._on_close:
             self._on_close()

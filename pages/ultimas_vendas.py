@@ -15,9 +15,20 @@ import datetime
 import tkinter as tk
 import tkinter.font as tkfont
 import customtkinter as ctk
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageTk
 
-from data.vendas_db import get_ultimas_vendas, zerar_numeracao, cancelar_venda, emitir_nota_fiscal
+from data.vendas_db import (
+    get_ultimas_vendas_e_orcamentos,
+    is_orcamento_record,
+    zerar_numeracao,
+    cancelar_venda,
+    cancelar_orcamento,
+    emitir_nota_fiscal,
+)
+from data.clientes_credito_db import _is_venda_a_prazo, get_pedidos_cliente
+from components.page_header import HEADER_STYLE, get_header_font, StandardBackButton
+from pages.area_admin import _FloatingCard, _make_box_img, _hex_to_rgba
+from pages.cadastro_produtos import _LayeredPopupShadow, _clip_popup_rounded
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -122,7 +133,7 @@ def _make_search_icon(size=(15, 15), color=(25, 118, 210, 255)):
     return ctk.CTkImage(light_image=im.resize(size, Image.Resampling.LANCZOS), size=size)
 
 
-def _make_filter_icon(size=(15, 13), color=(100, 116, 139, 255)):
+def _make_filter_icon(size=(15, 13), color=(100, 116, 139, 255), master=None, return_tk=False):
     scale = 4
     W, H = size[0] * scale, size[1] * scale
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -131,7 +142,10 @@ def _make_filter_icon(size=(15, 13), color=(100, 116, 139, 255)):
     d.line([(int(0.08 * W), int(0.20 * H)), (int(0.92 * W), int(0.20 * H))], fill=color, width=w_line)
     d.line([(int(0.22 * W), int(0.52 * H)), (int(0.78 * W), int(0.52 * H))], fill=color, width=w_line)
     d.line([(int(0.38 * W), int(0.82 * H)), (int(0.62 * W), int(0.82 * H))], fill=color, width=w_line)
-    return ctk.CTkImage(light_image=im.resize(size, Image.Resampling.LANCZOS), size=size)
+    res = im.resize(size, Image.Resampling.LANCZOS)
+    if return_tk:
+        return ImageTk.PhotoImage(res, master=master)
+    return ctk.CTkImage(light_image=res, size=size)
 
 
 def _make_calendar_icon(size=(16, 16), color=(117, 117, 117, 255)):
@@ -190,7 +204,7 @@ def _parse_date(date_str):
     return None
 
 
-def _make_kebab_icon(size=(14, 18), color=(100, 116, 139, 255)):
+def _make_kebab_icon(size=(14, 18), color=(100, 116, 139, 255), master=None, return_tk=False):
     scale = 8
     W, H = size[0] * scale, size[1] * scale
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -200,7 +214,8 @@ def _make_kebab_icon(size=(14, 18), color=(100, 116, 139, 255)):
     for frac in (0.22, 0.50, 0.78):
         cy = int(frac * H)
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=color)
-    return ctk.CTkImage(light_image=im.resize(size, Image.Resampling.LANCZOS), size=size)
+    resized = im.resize(size, Image.Resampling.LANCZOS)
+    return ImageTk.PhotoImage(resized, master=master) if return_tk else ctk.CTkImage(light_image=resized, size=size)
 
 
 def _make_gerar_nota_icon(size=(22, 26)):
@@ -271,23 +286,23 @@ def _make_printer_icon(size=(24, 22), color=(33, 150, 243, 255)):
 
 
 def _make_info_circle_icon(size=(24, 24)):
-    """Ícone de círculo azul claro com 'i' branco."""
+    """Ícone de círculo com borda azul nítida e 'i' azul."""
     scale = 8
     W, H = size[0] * scale, size[1] * scale
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    # Círculo azul claro (#E1F5FE com borda #90CAF9)
-    d.ellipse([0, 0, W - 1, H - 1], fill=(225, 245, 254, 255), outline=(144, 202, 249, 255), width=max(2, int(0.04 * W)))
+    bw = max(2, int(0.055 * W))
+    pad = bw // 2
+    d.ellipse([pad, pad, W - 1 - pad, H - 1 - pad], fill=(239, 246, 255, 255), outline=(59, 130, 246, 255), width=bw)
     cx = W // 2
-    # Ponto do 'i'
-    r_dot = int(0.075 * W)
+    blue_fg = (29, 99, 184, 255)
+    r_dot = max(2, int(0.068 * W))
     dot_y = int(0.28 * H)
-    d.ellipse([cx - r_dot, dot_y - r_dot, cx + r_dot, dot_y + r_dot], fill=(144, 202, 249, 255))
-    # Haste do 'i'
-    stem_w = int(0.13 * W)
-    stem_top = int(0.42 * H)
+    d.ellipse([cx - r_dot, dot_y - r_dot, cx + r_dot, dot_y + r_dot], fill=blue_fg)
+    stem_w = max(2, int(0.095 * W))
+    stem_top = int(0.41 * H)
     stem_bot = int(0.75 * H)
-    d.rounded_rectangle([cx - stem_w // 2, stem_top, cx + stem_w // 2, stem_bot], radius=stem_w // 2, fill=(144, 202, 249, 255))
+    d.rounded_rectangle([cx - stem_w // 2, stem_top, cx + stem_w // 2, stem_bot], radius=stem_w // 2, fill=blue_fg)
     return ctk.CTkImage(light_image=im.resize(size, Image.Resampling.LANCZOS), size=size)
 
 
@@ -303,6 +318,40 @@ def _make_cancel_circle_icon(size=(24, 24)):
     lw = max(3, int(0.13 * W))
     d.line([(cx - r, cy - r), (cx + r, cy + r)], fill=(255, 255, 255, 255), width=lw)
     d.line([(cx - r, cy + r), (cx + r, cy - r)], fill=(255, 255, 255, 255), width=lw)
+    return ctk.CTkImage(light_image=im.resize(size, Image.Resampling.LANCZOS), size=size)
+
+
+def _make_edit_orc_icon(size=(22, 22)):
+    """Ícone lápis azul 8x para 'Editar Orçamento'."""
+    scale = 8
+    W, H = size[0] * scale, size[1] * scale
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    col = (29, 78, 216, 255)
+    d.ellipse([0, 0, W - 1, H - 1], fill=(219, 234, 254, 255))
+    lw = max(2, int(0.11 * W))
+    d.line([(int(0.30 * W), int(0.70 * H)), (int(0.68 * W), int(0.32 * H))], fill=col, width=lw)
+    d.polygon([
+        (int(0.24 * W), int(0.76 * H)),
+        (int(0.28 * W), int(0.58 * H)),
+        (int(0.42 * W), int(0.72 * H)),
+    ], fill=col)
+    return ctk.CTkImage(light_image=im.resize(size, Image.Resampling.LANCZOS), size=size)
+
+
+def _make_convert_sale_icon(size=(22, 22)):
+    """Ícone círculo verde com check branco 8x para 'Registrar como Venda'."""
+    scale = 8
+    W, H = size[0] * scale, size[1] * scale
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse([0, 0, W - 1, H - 1], fill=(22, 163, 74, 255))
+    lw = max(3, int(0.12 * W))
+    d.line(
+        [(int(0.27 * W), int(0.52 * H)), (int(0.44 * W), int(0.69 * H)), (int(0.74 * W), int(0.34 * H))],
+        fill=(255, 255, 255, 255),
+        width=lw,
+    )
     return ctk.CTkImage(light_image=im.resize(size, Image.Resampling.LANCZOS), size=size)
 
 
@@ -635,23 +684,20 @@ class CalendarPopup:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Popup Modal de Ações da Venda (100% fiel ao padrão do App e ConnectPlug)
+# Popup Modal de Ações da Venda (padrão creme arredondado com pill Fechar)
 # ─────────────────────────────────────────────────────────────────────────────
 
 class AcoesVendaPopup:
     """
-    Popup Modal de Ações da Venda no padrão oficial do app (idêntico a Clientes/Vendedores/Atalhos):
-    - Centralizado na tela sobre o PDV (não colado aos 3 pontinhos)
-    - Backdrop escurecido semi-transparente (scrim com alpha 0.45)
-    - Dimensões 345x345 com visual idêntico à imagem de referência
-    - Cabeçalho: 'Ações Venda Nº {numero}' + botão '✕'
-    - 5 opções com ícones vetoriais coloridos e atalhos (1) a (5)
-    - Hover cinza claro (#EEEEEE)
-    - Linha divisória fina #E0E0E0
-    - Rodapé 'CANCELAR (ESC)' com fundo cinza (#F1F1F1)
+    Popup Modal de Ações da Venda:
+    - Centralizado sobre o PDV com sombra suave, cantos arredondados e scrim (alpha 0.45)
+    - Cabeçalho creme (#FAF8F4): 'Ações Venda Nº {numero}' + botão pill 'Fechar'
+    - Corpo creme (#FAF8F4): opções com ícone, texto colorido, atalho à direita e hover suave
+    - Rodapé (#ECE8DF): 'CANCELAR (ESC)'
     """
-    WIDTH = 345
-    HEIGHT = 345
+    WIDTH = 420
+    HEIGHT = 290
+    RADIUS = 14
 
     def __init__(self, parent, venda: dict, on_action=None):
         self._parent = parent.winfo_toplevel()
@@ -661,46 +707,56 @@ class AcoesVendaPopup:
 
         # 1. Scrim (fundo escurecido semi-transparente sobre o PDV)
         self._scrim = tk.Toplevel(self._parent)
-        self._scrim.attributes("-alpha", 0.45)
-        self._scrim.configure(bg="#000000")
+        self._scrim.withdraw()
         self._scrim.overrideredirect(True)
+        self._scrim.configure(bg="#000000")
+        self._scrim.attributes("-alpha", 0.42)
         self._update_scrim_geometry()
         _set_win32_owner(self._scrim, self._parent)
-
         self._scrim.bind("<Button-1>", lambda _: self.close())
 
-        # 2. Janela do Popup Modal (centralizada)
+        # 2. Janela do Popup Modal e Sombra suave por camadas
         self.top = tk.Toplevel(self._parent)
+        self.top.withdraw()
         self.top.overrideredirect(True)
-        self.top.configure(bg="#D0D0D0")  # Borda externa 1px
-        self._center_popup()
+        self.top.configure(bg="#DDD8CE")
         _set_win32_owner(self.top, self._parent)
+        self._sh_mgr = _LayeredPopupShadow(self.top, self._parent)
 
-        # Constrói o visual interno
         self._build_ui()
 
-        # Ordenação: scrim embaixo, popup em cima
-        self._scrim.lift(self._parent)
-        self.top.lift(self._scrim)
+        rx, ry = self._center_popup()
+        self.top.update_idletasks()
+        _clip_popup_rounded(self.top, self.WIDTH, self.HEIGHT, radius=self.RADIUS)
+        self._scrim.deiconify()
+        self._sh_mgr.update(rx, ry, self.WIDTH, self.HEIGHT, radius=self.RADIUS)
+        self.top.deiconify()
+        self._raise_stack()
 
-        # Foco imediato
         self.top.focus_force()
 
-        # Vincula redimensionamento da janela pai para manter centralizado
         self._resize_binding = self._parent.bind("<Configure>", self._on_parent_configure, add="+")
+        self._bind_shortcuts()
 
-        # Atalhos de Teclado
+    def _raise_stack(self):
+        try:
+            self._scrim.lift(self._parent)
+            if self._sh_mgr._sh_win is not None and self._sh_mgr._sh_win.winfo_exists():
+                self._sh_mgr._sh_win.lift(self._scrim)
+                self.top.lift(self._sh_mgr._sh_win)
+            else:
+                self.top.lift(self._scrim)
+        except Exception:
+            pass
+
+    def _bind_shortcuts(self):
         self.top.bind("<Escape>", lambda _: (self.close(), "break")[1])
         self.top.bind("<Key-1>", lambda _: self._exec_action("gerar_nota"))
         self.top.bind("<KP_1>",  lambda _: self._exec_action("gerar_nota"))
-        self.top.bind("<Key-2>", lambda _: self._exec_action("relatorio"))
-        self.top.bind("<KP_2>",  lambda _: self._exec_action("relatorio"))
-        self.top.bind("<Key-3>", lambda _: self._exec_action("pedidos"))
-        self.top.bind("<KP_3>",  lambda _: self._exec_action("pedidos"))
-        self.top.bind("<Key-4>", lambda _: self._exec_action("detalhes"))
-        self.top.bind("<KP_4>",  lambda _: self._exec_action("detalhes"))
-        self.top.bind("<Key-5>", lambda _: self._exec_action("cancelar"))
-        self.top.bind("<KP_5>",  lambda _: self._exec_action("cancelar"))
+        self.top.bind("<Key-2>", lambda _: self._exec_action("detalhes"))
+        self.top.bind("<KP_2>",  lambda _: self._exec_action("detalhes"))
+        self.top.bind("<Key-3>", lambda _: self._exec_action("cancelar"))
+        self.top.bind("<KP_3>",  lambda _: self._exec_action("cancelar"))
 
     def _update_scrim_geometry(self):
         self._parent.update_idletasks()
@@ -719,111 +775,137 @@ class AcoesVendaPopup:
         x = rx + (rw - self.WIDTH) // 2
         y = ry + (rh - self.HEIGHT) // 2
         self.top.geometry(f"{self.WIDTH}x{self.HEIGHT}+{x}+{y}")
+        return x, y
 
     def _on_parent_configure(self, event=None):
         if self._is_closed:
             return
         try:
             self._update_scrim_geometry()
-            self._center_popup()
+            x, y = self._center_popup()
+            self._sh_mgr.update(x, y, self.WIDTH, self.HEIGHT, radius=self.RADIUS)
+            self._raise_stack()
         except Exception:
             pass
 
     def winfo_exists(self):
         return not self._is_closed and hasattr(self, "top") and self.top.winfo_exists()
 
+    def _get_header_title(self) -> str:
+        num_venda = self.venda.get("numero", 1)
+        return f"Ações Venda Nº {num_venda}"
+
+    def _get_options(self):
+        self._img_nota   = _make_gerar_nota_icon((20, 24))
+        self._img_info   = _make_info_circle_icon((24, 24))
+        self._img_cancel = _make_cancel_circle_icon((22, 22))
+        return [
+            ("Gerar Nota",        self._img_nota,   "(1)", "gerar_nota", "#1D63B8"),
+            ("Detalhes da venda", self._img_info,   "(2)", "detalhes",   "#1D63B8"),
+            ("Cancelar",          self._img_cancel, "(3)", "cancelar",   "#88131B"),
+        ]
+
     def _build_ui(self):
-        # Container interno com borda cinza fina 1px
-        inner = tk.Frame(self.top, bg="#FFFFFF")
+        BG_CARD = "#FAF8F4"
+        DIVIDER = "#E6E2D8"
+        FTR_BG  = "#EDEAE1"
+        FTR_HOV = "#E4E0D4"
+        ROW_HOV = "#F0EDE4"
+        TEXT_DARK = "#0F172A"
+
+        inner = tk.Frame(self.top, bg=BG_CARD)
         inner.pack(fill="both", expand=True, padx=1, pady=1)
 
         # ── Cabeçalho ──────────────────────────────────────────────────────────
-        header = tk.Frame(inner, bg="#FFFFFF", height=56)
+        header = tk.Frame(inner, bg=BG_CARD, height=62)
         header.pack(fill="x", side="top")
         header.pack_propagate(False)
 
-        num_venda = self.venda.get("numero", 1)
-        lbl_title = tk.Label(
+        tk.Label(
             header,
-            text=f"Ações Venda Nº {num_venda}",
-            font=("Roboto", 14, "bold"),
-            fg="#212121",
-            bg="#FFFFFF",
-        )
-        lbl_title.pack(side="left", padx=(18, 0), pady=0)
+            text=self._get_header_title(),
+            font=_get_font(12.5, "bold"),
+            fg=TEXT_DARK,
+            bg=BG_CARD,
+            bd=0,
+        ).pack(side="left", padx=(22, 0))
 
-        btn_close = tk.Label(
-            header,
-            text="×",
-            font=("Segoe UI", 16),
-            fg="#757575",
-            bg="#FFFFFF",
-            cursor="hand2",
-        )
-        btn_close.pack(side="right", padx=(0, 16), pady=0)
-        btn_close.bind("<Button-1>", lambda _: self.close())
-        btn_close.bind("<Enter>", lambda _: btn_close.configure(fg="#212121"))
-        btn_close.bind("<Leave>", lambda _: btn_close.configure(fg="#757575"))
+        close_cv = tk.Canvas(header, width=64, height=38, bg=BG_CARD, bd=0, highlightthickness=0, cursor="hand2")
+        close_cv.pack(side="right", padx=20)
+        close_n = _make_box_img(64, 34, 9, _hex_to_rgba(BG_CARD), _hex_to_rgba("#D6D1C6"), 1.0, master=close_cv)
+        close_h = _make_box_img(64, 34, 9, _hex_to_rgba("#EFECE3"), _hex_to_rgba("#B8B3A8"), 1.0, master=close_cv)
+        close_cv._refs = (close_norm := close_n, close_hov := close_h)
+        close_st = {"hov": False, "dy": 0, "target": 0, "job": None}
+
+        def _render_close():
+            close_cv.delete("all")
+            cy_c = 19 + close_st["dy"]
+            close_cv.create_image(32, cy_c, image=close_hov if close_st["hov"] else close_norm, anchor="center")
+            close_cv.create_text(32, cy_c, text="Fechar", font=_get_font(9.2, "bold"), fill=TEXT_DARK, anchor="center")
+
+        def _step_close():
+            if close_st["job"] is not None:
+                try:
+                    close_cv.after_cancel(close_st["job"])
+                except Exception:
+                    pass
+                close_st["job"] = None
+            if not close_cv.winfo_exists():
+                return
+            diff = close_st["target"] - close_st["dy"]
+            if diff == 0:
+                _render_close()
+                return
+            close_st["dy"] += -1 if diff < 0 else 1
+            _render_close()
+            if close_st["dy"] != close_st["target"]:
+                close_st["job"] = close_cv.after(14, _step_close)
+
+        _render_close()
+        close_cv.bind("<Enter>", lambda _e: (close_st.__setitem__("hov", True), close_st.__setitem__("target", -2), _step_close()))
+        close_cv.bind("<Leave>", lambda _e: (close_st.__setitem__("hov", False), close_st.__setitem__("target", 0), _step_close()))
+        close_cv.bind("<Button-1>", lambda _e: self.close())
 
         # Divisor sob o cabeçalho
-        tk.Frame(inner, bg="#E0E0E0", height=1).pack(fill="x")
+        tk.Frame(inner, bg=DIVIDER, height=1).pack(fill="x")
 
         # ── Rodapé ─────────────────────────────────────────────────────────────
-        tk.Frame(inner, bg="#E0E0E0", height=1).pack(side="bottom", fill="x")
-
-        footer = tk.Frame(inner, bg="#F5F5F5", height=46, cursor="hand2")
+        footer = tk.Frame(inner, bg=FTR_BG, height=48, cursor="hand2")
         footer.pack(side="bottom", fill="x")
         footer.pack_propagate(False)
+
+        tk.Frame(inner, bg=DIVIDER, height=1).pack(side="bottom", fill="x")
 
         lbl_cancel = tk.Label(
             footer,
             text="CANCELAR (ESC)",
-            font=("Roboto", 10, "bold"),
-            fg="#757575",
-            bg="#F5F5F5",
+            font=_get_font(10.0, "bold"),
+            fg="#0B1B33",
+            bg=FTR_BG,
             cursor="hand2",
-            letter_spacing=1,
-        ) if False else tk.Label(
-            footer,
-            text="CANCELAR (ESC)",
-            font=("Roboto", 10, "bold"),
-            fg="#757575",
-            bg="#F5F5F5",
-            cursor="hand2",
+            bd=0,
         )
         lbl_cancel.pack(fill="both", expand=True)
 
         for w in (footer, lbl_cancel):
             w.bind("<Button-1>", lambda _: self.close())
-            w.bind("<Enter>", lambda _: (footer.configure(bg="#EEEEEE"), lbl_cancel.configure(bg="#EEEEEE", fg="#424242")))
-            w.bind("<Leave>", lambda _: (footer.configure(bg="#F5F5F5"), lbl_cancel.configure(bg="#F5F5F5", fg="#757575")))
+            w.bind("<Enter>", lambda _: (footer.configure(bg=FTR_HOV), lbl_cancel.configure(bg=FTR_HOV)))
+            w.bind("<Leave>", lambda _: (footer.configure(bg=FTR_BG), lbl_cancel.configure(bg=FTR_BG)))
 
-        # ── Corpo: 5 Opções ───────────────────────────────────────────────────
-        body = tk.Frame(inner, bg="#FFFFFF")
-        body.pack(fill="both", expand=True)
+        # ── Corpo: Opções ──────────────────────────────────────────────────────
+        body = tk.Frame(inner, bg=BG_CARD)
+        body.pack(fill="both", expand=True, pady=(8, 8))
 
-        self._img_nota    = _make_gerar_nota_icon((22, 26))
-        self._img_p_light = _make_printer_icon((24, 22), (33, 150, 243, 255))
-        self._img_p_dark  = _make_printer_icon((24, 22), (21, 101, 192, 255))
-        self._img_info    = _make_info_circle_icon((24, 24))
-        self._img_cancel  = _make_cancel_circle_icon((24, 24))
-
-        options = [
-            ("Gerar Nota",          self._img_nota,    "(1)", "gerar_nota"),
-            ("Relatório Gerencial", self._img_p_light, "(2)", "relatorio"),
-            ("Pedidos",             self._img_p_dark,  "(3)", "pedidos"),
-            ("Detalhes da venda",   self._img_info,    "(4)", "detalhes"),
-            ("Cancelar",            self._img_cancel,  "(5)", "cancelar"),
-        ]
-
-        for text, img, shortcut, act_key in options:
-            row_opt = tk.Frame(body, bg="#FFFFFF", height=50, cursor="hand2")
+        for text, img, shortcut, act_key, fg_color in self._get_options():
+            row_opt = tk.Frame(body, bg=BG_CARD, height=50, cursor="hand2")
             row_opt.pack(fill="x")
             row_opt.pack_propagate(False)
 
-            # Ícone — usa CTkLabel para suporte a CTkImage de alta resolução
+            row_in = tk.Frame(row_opt, bg=BG_CARD, cursor="hand2")
+            row_in.place(x=0, y=0, relwidth=1.0, relheight=1.0)
+
             lbl_ic = ctk.CTkLabel(
-                row_opt,
+                row_in,
                 image=img,
                 text="",
                 width=28,
@@ -831,47 +913,73 @@ class AcoesVendaPopup:
                 fg_color="transparent",
                 cursor="hand2",
             )
-            lbl_ic.pack(side="left", padx=(16, 12))
+            lbl_ic.pack(side="left", padx=(24, 14))
 
-            # Texto da ação — Roboto 13, azul (#1565C0 fiel à referência)
             lbl_txt = tk.Label(
-                row_opt,
+                row_in,
                 text=text,
-                font=("Roboto", 13),
-                fg="#1565C0",
-                bg="#FFFFFF",
+                font=_get_font(11.5),
+                fg=fg_color,
+                bg=BG_CARD,
                 cursor="hand2",
                 anchor="w",
+                bd=0,
             )
             lbl_txt.pack(side="left", fill="both", expand=True)
 
-            # Atalho — Roboto 12, cinza #9E9E9E (fiel à referência)
             lbl_sc = tk.Label(
-                row_opt,
+                row_in,
                 text=shortcut,
-                font=("Roboto", 12),
-                fg="#9E9E9E",
-                bg="#FFFFFF",
+                font=_get_font(10.5),
+                fg="#475569",
+                bg=BG_CARD,
                 cursor="hand2",
+                bd=0,
             )
-            lbl_sc.pack(side="right", padx=(0, 18))
+            lbl_sc.pack(side="right", padx=(0, 24))
 
             handler = lambda a=act_key: self._exec_action(a)
+            hover_widgets = (row_opt, row_in, lbl_txt, lbl_sc)
+            row_st = {"dy": 0, "target": 0, "job": None}
 
-            # Hover suave (#EEEEEE) em todos os widgets da linha
-            hover_widgets = (row_opt, lbl_txt, lbl_sc)
+            def _step_row(ri=row_in, st=row_st):
+                if st["job"] is not None:
+                    try:
+                        ri.after_cancel(st["job"])
+                    except Exception:
+                        pass
+                    st["job"] = None
+                if not ri.winfo_exists():
+                    return
+                diff = st["target"] - st["dy"]
+                if diff == 0:
+                    return
+                st["dy"] += -1 if diff < 0 else 1
+                ri.place_configure(y=st["dy"])
+                if st["dy"] != st["target"]:
+                    st["job"] = ri.after(14, lambda: _step_row(ri, st))
 
-            def _on_enter(e, r=row_opt, ws=hover_widgets):
-                r.configure(bg="#EEEEEE")
+            def _on_enter(_e, ws=hover_widgets, ic=lbl_ic, st=row_st, ri=row_in):
                 for w in ws:
-                    w.configure(bg="#EEEEEE")
+                    w.configure(bg=ROW_HOV)
+                try:
+                    ic.configure(fg_color=ROW_HOV)
+                except Exception:
+                    pass
+                st["target"] = -2
+                _step_row(ri, st)
 
-            def _on_leave(e, r=row_opt, ws=hover_widgets):
-                r.configure(bg="#FFFFFF")
+            def _on_leave(_e, ws=hover_widgets, ic=lbl_ic, st=row_st, ri=row_in):
                 for w in ws:
-                    w.configure(bg="#FFFFFF")
+                    w.configure(bg=BG_CARD)
+                try:
+                    ic.configure(fg_color="transparent")
+                except Exception:
+                    pass
+                st["target"] = 0
+                _step_row(ri, st)
 
-            for w in (row_opt, lbl_ic, lbl_txt, lbl_sc):
+            for w in (row_opt, row_in, lbl_ic, lbl_txt, lbl_sc):
                 w.bind("<Enter>", _on_enter)
                 w.bind("<Leave>", _on_leave)
                 w.bind("<Button-1>", lambda _, h=handler: h())
@@ -883,23 +991,16 @@ class AcoesVendaPopup:
                 self.on_action("ja_cancelada", self.venda)
                 return
 
-            def _on_confirm():
-                self.close()
-                self.on_action("cancelar", self.venda)
-
-            def _on_close():
-                try:
-                    self.top.focus_force()
-                    self.top.grab_set()
-                except Exception:
-                    pass
+            venda_ref = self.venda
+            parent_ref = self._parent
+            on_action_ref = self.on_action
+            self.close()
 
             ConfirmarCancelamentoPopup(
-                parent=self._parent,
-                venda=self.venda,
-                on_confirm=_on_confirm,
-                on_close=_on_close,
-                over_window=self.top,
+                parent=parent_ref,
+                venda=venda_ref,
+                on_confirm=lambda: on_action_ref("cancelar", venda_ref),
+                over_window=None,
             )
             return
 
@@ -916,6 +1017,11 @@ class AcoesVendaPopup:
         except Exception:
             pass
         try:
+            if hasattr(self, "_sh_mgr") and self._sh_mgr:
+                self._sh_mgr.destroy()
+        except Exception:
+            pass
+        try:
             self.top.destroy()
         except Exception:
             pass
@@ -925,215 +1031,87 @@ class AcoesVendaPopup:
             pass
 
 
-class AcoesVendaCanceladaPopup:
+class AcoesOrcamentoPopup(AcoesVendaPopup):
     """
-    Popup de Ações para Venda já Cancelada — 100% fiel à imagem:
+    Popup Modal de Ações para Orçamento:
+    - Editar Orçamento (1): reabre no Balcão para ajustes
+    - Registrar como Venda (2): abre Balcão no Pagamento (À Vista / A Prazo)
+    - Detalhes do Orçamento (3): abre modal de detalhes
+    - Gerar Nota (4): exibe e imprime Nota de Orçamento
+    - Cancelar Orçamento (5): cancela após confirmação
+    """
+    WIDTH = 430
+    HEIGHT = 392
+
+    def _bind_shortcuts(self):
+        self.top.bind("<Escape>", lambda _: (self.close(), "break")[1])
+        self.top.bind("<Key-1>", lambda _: self._exec_action("editar_orcamento"))
+        self.top.bind("<KP_1>",  lambda _: self._exec_action("editar_orcamento"))
+        self.top.bind("<Key-2>", lambda _: self._exec_action("registrar_venda_orcamento"))
+        self.top.bind("<KP_2>",  lambda _: self._exec_action("registrar_venda_orcamento"))
+        self.top.bind("<Key-3>", lambda _: self._exec_action("detalhes"))
+        self.top.bind("<KP_3>",  lambda _: self._exec_action("detalhes"))
+        self.top.bind("<Key-4>", lambda _: self._exec_action("gerar_nota"))
+        self.top.bind("<KP_4>",  lambda _: self._exec_action("gerar_nota"))
+        self.top.bind("<Key-5>", lambda _: self._exec_action("cancelar"))
+        self.top.bind("<KP_5>",  lambda _: self._exec_action("cancelar"))
+
+    def _get_header_title(self) -> str:
+        num_orc = self.venda.get("numero", "—")
+        return f"Ações Orçamento Nº {num_orc}"
+
+    def _get_options(self):
+        self._img_edit = _make_edit_orc_icon((22, 22))
+        self._img_conv = _make_convert_sale_icon((22, 22))
+        self._img_info = _make_info_circle_icon((24, 24))
+        self._img_nota = _make_gerar_nota_icon((20, 24))
+        self._img_cancel = _make_cancel_circle_icon((22, 22))
+        return [
+            ("Editar Orçamento",         self._img_edit,   "(1)", "editar_orcamento",          "#1D63B8"),
+            ("Registrar como Venda",     self._img_conv,   "(2)", "registrar_venda_orcamento", "#1D63B8"),
+            ("Detalhes do Orçamento",    self._img_info,   "(3)", "detalhes",                  "#1D63B8"),
+            ("Gerar Nota",               self._img_nota,   "(4)", "gerar_nota",                "#1D63B8"),
+            ("Cancelar Orçamento",       self._img_cancel, "(5)", "cancelar",                  "#88131B"),
+        ]
+
+
+class AcoesVendaCanceladaPopup(AcoesVendaPopup):
+    """
+    Popup de Ações para Venda já Cancelada:
     - Apenas 2 opções: Detalhes da venda (1) e Cancelar (2)
-    - Dimensões 345x224 (cabeçalho 68 + divisor + 2×48 opções + divisor + rodapé 56 + 2px borda)
-    - Atalhos (1) e (2) em laranja #FB8C00
     """
-    WIDTH  = 345
-    HEIGHT = 224
+    WIDTH  = 420
+    HEIGHT = 240
 
-    def __init__(self, parent, venda: dict, on_action=None):
-        self._parent   = parent.winfo_toplevel()
-        self.venda     = venda
-        self.on_action = on_action or (lambda action, v: None)
-        self._is_closed = False
-
-        self._scrim = tk.Toplevel(self._parent)
-        self._scrim.attributes("-alpha", 0.45)
-        self._scrim.configure(bg="#000000")
-        self._scrim.overrideredirect(True)
-        self._update_scrim_geometry()
-        _set_win32_owner(self._scrim, self._parent)
-        self._scrim.bind("<Button-1>", lambda _: self.close())
-
-        self.top = tk.Toplevel(self._parent)
-        self.top.overrideredirect(True)
-        self.top.configure(bg="#D0D0D0")
-        self._center_popup()
-        _set_win32_owner(self.top, self._parent)
-
-        self._build_ui()
-
-        self._scrim.lift(self._parent)
-        self.top.lift(self._scrim)
-        self.top.focus_force()
-
-        self._resize_binding = self._parent.bind("<Configure>", self._on_parent_configure, add="+")
-
+    def _bind_shortcuts(self):
         self.top.bind("<Escape>", lambda _: (self.close(), "break")[1])
         self.top.bind("<Key-1>",  lambda _: self._exec_action("detalhes"))
         self.top.bind("<KP_1>",   lambda _: self._exec_action("detalhes"))
         self.top.bind("<Key-2>",  lambda _: self._exec_action("cancelar"))
         self.top.bind("<KP_2>",   lambda _: self._exec_action("cancelar"))
 
-    def _update_scrim_geometry(self):
-        self._parent.update_idletasks()
-        rx = self._parent.winfo_rootx()
-        ry = self._parent.winfo_rooty()
-        rw = self._parent.winfo_width()
-        rh = self._parent.winfo_height()
-        self._scrim.geometry(f"{rw}x{rh}+{rx}+{ry}")
-
-    def _center_popup(self):
-        self._parent.update_idletasks()
-        rx = self._parent.winfo_rootx()
-        ry = self._parent.winfo_rooty()
-        rw = self._parent.winfo_width()
-        rh = self._parent.winfo_height()
-        x = rx + (rw - self.WIDTH)  // 2
-        y = ry + (rh - self.HEIGHT) // 2
-        self.top.geometry(f"{self.WIDTH}x{self.HEIGHT}+{x}+{y}")
-
-    def _on_parent_configure(self, event=None):
-        if self._is_closed:
-            return
-        try:
-            self._update_scrim_geometry()
-            self._center_popup()
-        except Exception:
-            pass
-
-    def winfo_exists(self):
-        return not self._is_closed and hasattr(self, "top") and self.top.winfo_exists()
-
-    def _build_ui(self):
-        inner = tk.Frame(self.top, bg="#FFFFFF")
-        inner.pack(fill="both", expand=True, padx=1, pady=1)
-
-        # ── Cabeçalho ──────────────────────────────────────────────────────────
-        header = tk.Frame(inner, bg="#FFFFFF", height=68)
-        header.pack(fill="x", side="top")
-        header.pack_propagate(False)
-
-        num_venda = self.venda.get("numero", 1)
-        tk.Label(
-            header,
-            text=f"Ações Venda Nº {num_venda}",
-            font=("Roboto", 14, "bold"),
-            fg="#212121",
-            bg="#FFFFFF",
-        ).pack(side="left", padx=(18, 0))
-
-        btn_close = tk.Label(header, text="×", font=("Segoe UI", 16),
-                             fg="#757575", bg="#FFFFFF", cursor="hand2")
-        btn_close.pack(side="right", padx=(0, 16))
-        btn_close.bind("<Button-1>", lambda _: self.close())
-        btn_close.bind("<Enter>",    lambda _: btn_close.configure(fg="#212121"))
-        btn_close.bind("<Leave>",    lambda _: btn_close.configure(fg="#757575"))
-
-        tk.Frame(inner, bg="#E0E0E0", height=1).pack(fill="x")
-
-        # ── Rodapé ─────────────────────────────────────────────────────────────
-        tk.Frame(inner, bg="#E0E0E0", height=1).pack(side="bottom", fill="x")
-        footer = tk.Frame(inner, bg="#F5F5F5", height=56, cursor="hand2")
-        footer.pack(side="bottom", fill="x")
-        footer.pack_propagate(False)
-        lbl_cancel = tk.Label(footer, text="CANCELAR (ESC)",
-                              font=("Roboto", 10, "bold"), fg="#757575",
-                              bg="#F5F5F5", cursor="hand2")
-        lbl_cancel.pack(fill="both", expand=True)
-        for w in (footer, lbl_cancel):
-            w.bind("<Button-1>", lambda _: self.close())
-            w.bind("<Enter>",    lambda _: (footer.configure(bg="#EEEEEE"),    lbl_cancel.configure(bg="#EEEEEE",    fg="#424242")))
-            w.bind("<Leave>",    lambda _: (footer.configure(bg="#F5F5F5"),    lbl_cancel.configure(bg="#F5F5F5",    fg="#757575")))
-
-        # ── Corpo: 2 Opções ───────────────────────────────────────────────────
-        body = tk.Frame(inner, bg="#FFFFFF")
-        body.pack(fill="both", expand=True)
-
+    def _get_options(self):
         self._img_info   = _make_info_circle_icon((24, 24))
-        self._img_cancel = _make_cancel_circle_icon((24, 24))
-
-        options = [
-            ("Detalhes da venda", self._img_info,   "(1)", "detalhes"),
-            ("Cancelar",          self._img_cancel, "(2)", "cancelar"),
+        self._img_cancel = _make_cancel_circle_icon((22, 22))
+        return [
+            ("Detalhes da venda", self._img_info,   "(1)", "detalhes", "#1D63B8"),
+            ("Cancelar",          self._img_cancel, "(2)", "cancelar", "#94A3B8"),
         ]
-
-        for text, img, shortcut, act_key in options:
-            row_opt = tk.Frame(body, bg="#FFFFFF", height=48, cursor="hand2")
-            row_opt.pack(fill="x")
-            row_opt.pack_propagate(False)
-
-            lbl_ic = ctk.CTkLabel(row_opt, image=img, text="", width=28, height=28,
-                                  fg_color="transparent", cursor="hand2")
-            lbl_ic.pack(side="left", padx=(16, 12))
-
-            lbl_txt = tk.Label(row_opt, text=text, font=("Roboto", 13),
-                               fg="#9E9E9E", bg="#FFFFFF", cursor="hand2", anchor="w")
-            lbl_txt.pack(side="left", fill="both", expand=True)
-
-            lbl_sc = tk.Label(row_opt, text=shortcut, font=("Roboto", 12),
-                              fg="#9E9E9E", bg="#FFFFFF", cursor="hand2")
-            lbl_sc.pack(side="right", padx=(0, 18))
-
-            handler = lambda a=act_key: self._exec_action(a)
-            hover_ws = (row_opt, lbl_txt, lbl_sc)
-
-            def _on_enter(e, r=row_opt, ws=hover_ws):
-                r.configure(bg="#EEEEEE")
-                for w in ws:
-                    w.configure(bg="#EEEEEE")
-
-            def _on_leave(e, r=row_opt, ws=hover_ws):
-                r.configure(bg="#FFFFFF")
-                for w in ws:
-                    w.configure(bg="#FFFFFF")
-
-            for w in (row_opt, lbl_ic, lbl_txt, lbl_sc):
-                w.bind("<Enter>",    _on_enter)
-                w.bind("<Leave>",    _on_leave)
-                w.bind("<Button-1>", lambda _, h=handler: h())
 
     def _exec_action(self, action: str):
         if action == "cancelar":
-            # Venda já cancelada — avisa e fecha
             self.close()
             self.on_action("ja_cancelada", self.venda)
             return
         self.close()
         self.on_action(action, self.venda)
 
-    def close(self):
-        if self._is_closed:
-            return
-        self._is_closed = True
-        try:
-            if hasattr(self, "_resize_binding") and self._resize_binding:
-                self._parent.unbind("<Configure>", self._resize_binding)
-        except Exception:
-            pass
-        try:
-            self.top.destroy()
-        except Exception:
-            pass
-        try:
-            self._scrim.destroy()
-        except Exception:
-            pass
-
 
 class ConfirmarCancelamentoPopup:
-    """
-    Popup Modal de Confirmação de Cancelamento de Venda:
-    - Dimensões exatas: 400x110
-    - Visual 100% idêntico à imagem de referência
-    - Fundo escurecido semi-transparente (scrim alpha 0.40)
-    - Mensagem centralizada: 'Você tem certeza que deseja cancelar esta venda?'
-      Fonte: Segoe UI / Roboto tamanho 12, cor #333333
-    - Linha divisória horizontal: 1px (#E0E0E0)
-    - Dois botões inferiores divididos 50% / 50%:
-      * CANCELAR (ESC): fundo #F5F5F5, texto #616161, fonte bold 10
-      * SIM (ENTER): fundo #4CAF50, texto #FFFFFF, fonte bold 11
-    - Teclas de atalho:
-      * ESC fecha sem cancelar
-      * ENTER / KP_Enter confirma o cancelamento
-      * Clique fora (no scrim) cancela
-    """
-    WIDTH = 400
-    HEIGHT = 110
+    """Popup Modal moderno de Confirmação de Cancelamento (Pães Carioca)."""
+    WIDTH = 430
+    HEIGHT = 178
+    RADIUS = 14
 
     def __init__(self, parent, venda: dict, on_confirm=None, on_close=None, over_window=None):
         self._parent = parent.winfo_toplevel()
@@ -1143,36 +1121,38 @@ class ConfirmarCancelamentoPopup:
         self.on_close = on_close
         self._is_closed = False
 
-        # 1. Scrim (fundo escurecido semi-transparente)
         self._scrim = tk.Toplevel(self._parent)
-        self._scrim.attributes("-alpha", 0.40)
-        self._scrim.configure(bg="#000000")
+        self._scrim.withdraw()
         self._scrim.overrideredirect(True)
+        self._scrim.configure(bg="#000000")
+        self._scrim.attributes("-alpha", 0.42)
         self._update_scrim_geometry()
         _set_win32_owner(self._scrim, self._parent)
         self._scrim.bind("<Button-1>", lambda _: self.close())
 
-        # 2. Janela do Popup Modal (centralizada)
         self.top = tk.Toplevel(self._parent)
+        self.top.withdraw()
         self.top.overrideredirect(True)
-        self.top.configure(bg="#D0D0D0")
-        self._center_popup()
+        self.top.configure(bg="#DDD8CE")
         _set_win32_owner(self.top, self._parent)
+        self._sh_mgr = _LayeredPopupShadow(self.top, self._parent)
 
-        # 3. Constrói interface interna
         self._build_ui()
 
-        # 4. Ordenação
-        if self._over_window:
-            try:
-                self._scrim.lift(self._over_window)
-            except Exception:
-                self._scrim.lift(self._parent)
-        else:
-            self._scrim.lift(self._parent)
-        self.top.lift(self._scrim)
+        rx, ry = self._center_popup()
+        self.top.update_idletasks()
+        _clip_popup_rounded(self.top, self.WIDTH, self.HEIGHT, radius=self.RADIUS)
+        self._scrim.deiconify()
+        self._sh_mgr.update(rx, ry, self.WIDTH, self.HEIGHT, radius=self.RADIUS)
+        self.top.deiconify()
 
-        # 5. Foco e captura de teclado
+        self._scrim.lift(self._over_window if self._over_window else self._parent)
+        if self._sh_mgr._sh_win is not None and self._sh_mgr._sh_win.winfo_exists():
+            self._sh_mgr._sh_win.lift(self._scrim)
+            self.top.lift(self._sh_mgr._sh_win)
+        else:
+            self.top.lift(self._scrim)
+
         self.top.focus_force()
         try:
             self.top.grab_set()
@@ -1180,8 +1160,6 @@ class ConfirmarCancelamentoPopup:
             pass
 
         self._resize_binding = self._parent.bind("<Configure>", self._on_parent_configure, add="+")
-
-        # Atalhos
         self.top.bind("<Escape>", lambda _: (self.close(), "break")[1])
         self.top.bind("<Return>", lambda _: self._confirm())
         self.top.bind("<KP_Enter>", lambda _: self._confirm())
@@ -1200,94 +1178,77 @@ class ConfirmarCancelamentoPopup:
         ry = self._parent.winfo_rooty()
         rw = self._parent.winfo_width()
         rh = self._parent.winfo_height()
-        x = rx + (rw - self.WIDTH) // 2
-        y = ry + (rh - self.HEIGHT) // 2
-        self.top.geometry(f"{self.WIDTH}x{self.HEIGHT}+{max(0, x)}+{max(0, y)}")
+        x = max(0, rx + (rw - self.WIDTH) // 2)
+        y = max(0, ry + (rh - self.HEIGHT) // 2)
+        self.top.geometry(f"{self.WIDTH}x{self.HEIGHT}+{x}+{y}")
+        return x, y
 
     def _on_parent_configure(self, event):
         if event.widget == self._parent and not self._is_closed:
             self._update_scrim_geometry()
-            self._center_popup()
+            rx, ry = self._center_popup()
+            self._sh_mgr.update(rx, ry, self.WIDTH, self.HEIGHT, radius=self.RADIUS)
 
     def _build_ui(self):
-        inner = tk.Frame(self.top, bg="#FFFFFF", highlightthickness=1, highlightbackground="#D0D0D0")
+        BG_CARD = "#FAF8F4"
+        DIVIDER = "#E6E1D6"
+        inner = tk.Frame(self.top, bg=BG_CARD)
         inner.pack(fill="both", expand=True)
 
-        # ── Área da Mensagem (Cabeçalho 54px) ──
-        msg_frame = tk.Frame(inner, bg="#FFFFFF", height=54)
-        msg_frame.pack(side="top", fill="x")
-        msg_frame.pack_propagate(False)
+        hdr = tk.Frame(inner, bg=BG_CARD, height=54)
+        hdr.pack(side="top", fill="x")
+        hdr.pack_propagate(False)
 
-        lbl_msg = tk.Label(
-            msg_frame,
-            text="Você tem certeza que deseja cancelar esta venda?",
-            font=_get_font(12),
-            fg="#333333",
-            bg="#FFFFFF",
+        is_orc = is_orcamento_record(self.venda)
+        num_v = self.venda.get("numero", "—")
+        tit = f"Cancelar {'Orçamento' if is_orc else 'Venda'} Nº {num_v}"
+        tk.Label(
+            hdr, text=tit, font=_get_font(12, "bold"),
+            fg="#0B1B33", bg=BG_CARD, anchor="w",
+        ).pack(side="left", padx=22, pady=(4, 0))
+
+        tk.Frame(inner, bg=DIVIDER, height=1).pack(side="top", fill="x")
+
+        msg_frame = tk.Frame(inner, bg=BG_CARD)
+        msg_frame.pack(side="top", fill="both", expand=True, padx=22, pady=12)
+        msg_cancel = (
+            "Você tem certeza que deseja cancelar este orçamento?"
+            if is_orc else
+            "Você tem certeza que deseja cancelar esta venda?"
         )
-        lbl_msg.pack(fill="both", expand=True)
+        tk.Label(
+            msg_frame, text=msg_cancel, font=_get_font(10.5),
+            fg="#334155", bg=BG_CARD, anchor="w", justify="left",
+        ).pack(fill="both", expand=True)
 
-        # ── Divisória horizontal 1px ──
-        div = tk.Frame(inner, bg="#E0E0E0", height=1)
-        div.pack(side="top", fill="x")
+        tk.Frame(inner, bg=DIVIDER, height=1).pack(side="top", fill="x")
 
-        # ── Linha de Botões (55px) dividida 50% / 50% ──
-        btn_row = tk.Frame(inner, bg="#FFFFFF", height=55)
-        btn_row.pack(side="top", fill="both", expand=True)
+        btn_row = tk.Frame(inner, bg="#EFECE3", height=54)
+        btn_row.pack(side="bottom", fill="x")
         btn_row.pack_propagate(False)
 
-        # Botão Esquerdo: CANCELAR (ESC)
-        btn_cancel = tk.Frame(btn_row, bg="#F5F5F5", cursor="hand2")
-        btn_cancel.pack(side="left", fill="both", expand=True)
-
+        btn_cancel = tk.Frame(btn_row, bg="#EFECE3", cursor="hand2")
+        btn_cancel.place(relx=0.0, rely=0.0, relwidth=0.5, relheight=1.0)
         lbl_cancel = tk.Label(
-            btn_cancel,
-            text="CANCELAR (ESC)",
-            font=_get_font(10, "bold"),
-            fg="#616161",
-            bg="#F5F5F5",
-            cursor="hand2",
+            btn_cancel, text="VOLTAR (ESC)", font=_get_font(9.8, "bold"),
+            fg="#475569", bg="#EFECE3", cursor="hand2",
         )
         lbl_cancel.pack(fill="both", expand=True)
-
-        def _cancel_enter(_):
-            btn_cancel.configure(bg="#EEEEEE")
-            lbl_cancel.configure(bg="#EEEEEE", fg="#333333")
-
-        def _cancel_leave(_):
-            btn_cancel.configure(bg="#F5F5F5")
-            lbl_cancel.configure(bg="#F5F5F5", fg="#616161")
-
         for w in (btn_cancel, lbl_cancel):
-            w.bind("<Enter>", _cancel_enter)
-            w.bind("<Leave>", _cancel_leave)
+            w.bind("<Enter>", lambda _e: (btn_cancel.configure(bg="#E5E1D6"), lbl_cancel.configure(bg="#E5E1D6", fg="#0B1B33")))
+            w.bind("<Leave>", lambda _e: (btn_cancel.configure(bg="#EFECE3"), lbl_cancel.configure(bg="#EFECE3", fg="#475569")))
             w.bind("<Button-1>", lambda _: self.close())
 
-        # Botão Direito: SIM (ENTER)
-        btn_sim = tk.Frame(btn_row, bg="#4CAF50", cursor="hand2")
-        btn_sim.pack(side="left", fill="both", expand=True)
-
+        btn_sim = tk.Frame(btn_row, bg="#C62828", cursor="hand2")
+        btn_sim.place(relx=0.5, rely=0.0, relwidth=0.5, relheight=1.0)
         lbl_sim = tk.Label(
-            btn_sim,
-            text="SIM (ENTER)",
-            font=_get_font(11, "bold"),
-            fg="#FFFFFF",
-            bg="#4CAF50",
-            cursor="hand2",
+            btn_sim, text="CONFIRMAR (ENTER)", font=_get_font(9.8, "bold"),
+            fg="#FFFFFF", bg="#C62828", cursor="hand2",
         )
         lbl_sim.pack(fill="both", expand=True)
-
-        def _sim_enter(_):
-            btn_sim.configure(bg="#43A047")
-            lbl_sim.configure(bg="#43A047")
-
-        def _sim_leave(_):
-            btn_sim.configure(bg="#4CAF50")
-            lbl_sim.configure(bg="#4CAF50")
-
         for w in (btn_sim, lbl_sim):
-            w.bind("<Enter>", _sim_enter)
-            w.bind("<Leave>", _sim_leave)
+            w.bind("<Enter>", lambda _e: (btn_sim.configure(bg="#B71C1C"), lbl_sim.configure(bg="#B71C1C")))
+            w.bind("<Leave>", lambda _e: (btn_sim.configure(bg="#C62828"), lbl_sim.configure(bg="#C62828")))
             w.bind("<Button-1>", lambda _: self._confirm())
 
     def _confirm(self):
@@ -1308,6 +1269,11 @@ class ConfirmarCancelamentoPopup:
             pass
         try:
             self.top.grab_release()
+        except Exception:
+            pass
+        try:
+            if hasattr(self, "_sh_mgr") and self._sh_mgr:
+                self._sh_mgr.destroy()
         except Exception:
             pass
         try:
@@ -1564,10 +1530,10 @@ class ConfirmarZerarNumeracaoPopup:
 
 # Paleta de cores — identica ao padrão atalhos.py / home.py
 _C = {
-    "bar_bg":     "#F8FAFC",   # fundo barra superior
-    "bar_divider":"#E2E8F0",   # divisores da barra superior
+    "bar_bg":     HEADER_STYLE["bg"],   # fundo padrão barra superior
+    "bar_divider":HEADER_STYLE["divider"],   # divisores da barra superior
     "body_bg":    "#FFFFFF",   # fundo corpo
-    "page_bg":    "#F3F5F9",   # fundo oficial da tela / página (config.COLORS['bg_screen'])
+    "page_bg":    "#F6F4ED",   # fundo creme padrão das páginas atualizadas
     "header_bg":  "#FFFFFF",   # cabeçalho da tabela
     "header_fg":      "#757575",   # texto cabeçalho (cinza médio da foto)
     "row_even":       "#EEEEEE",   # linhas pares (0, 2, 4…) — fundo cinza claro (imagem 2)
@@ -1603,8 +1569,11 @@ class UltimasVendasPage(ctk.CTkFrame):
         super().__init__(parent, fg_color=_C["page_bg"], corner_radius=0, **kwargs)
         self._nav = navigate_callback or (lambda _: None)
         self._app = app
+        self._active_modal = None
+        self._active_scrim = None
         self._vendas = []
         self._filtered_vendas = []
+        self._status_map = {}
         self._search_term = ""
         self._is_placeholder = True
         self._filter_date_de = None
@@ -1612,13 +1581,25 @@ class UltimasVendasPage(ctk.CTkFrame):
         self._filtros_open = False
         self._is_placeholder_de = True
         self._is_placeholder_ate = True
+        self._page_idx = 0
+        self._per_page = 10
+        self._hover_row = None
+        self._hover_kebab = None
+        self._kebab_dy = 0
+        self._kebab_anim_job = None
+        self._box_cache = {}
+        self._tbl_hits = []
+        self._pag_hits = []
 
         # Ícones vetoriais
         self._img_chevron  = _make_chevron_left((10, 14))
         self._img_search   = _make_search_icon((15, 15))
         self._img_filter   = _make_filter_icon((15, 13))
-        self._img_kebab        = _make_kebab_icon((14, 18), color=(100, 116, 139, 255))
-        self._img_kebab_muted  = _make_kebab_icon((14, 18), color=(180, 180, 180, 255))
+        self._ico_filter_tk       = _make_filter_icon((15, 13), color=(71, 85, 105, 255), master=self, return_tk=True)
+        self._ico_filter_hover_tk = _make_filter_icon((15, 13), color=(25, 118, 210, 255), master=self, return_tk=True)
+        self._ico_kebab_tk        = _make_kebab_icon((14, 18), color=(71, 85, 105, 255), master=self, return_tk=True)
+        self._ico_kebab_hover_tk  = _make_kebab_icon((14, 18), color=(25, 118, 210, 255), master=self, return_tk=True)
+        self._ico_kebab_muted_tk  = _make_kebab_icon((14, 18), color=(148, 163, 184, 255), master=self, return_tk=True)
         self._img_calendar     = _make_calendar_icon((16, 16))
         self._img_pag_prev     = _make_calendar_chevron("left", (6, 10), color=(148, 163, 184, 255))
         self._img_pag_next     = _make_calendar_chevron("right", (6, 10), color=(148, 163, 184, 255))
@@ -1631,119 +1612,113 @@ class UltimasVendasPage(ctk.CTkFrame):
     def _build_ui(self):
         self._build_top_bar()
         self._build_filter_panel()
-        self._build_table_header()
-        self._build_bottom_bar()
-        self._build_table_body()
+        self._build_table_card()
 
     def _build_top_bar(self):
-        """Barra superior: VOLTAR · Buscar · Lupa · FILTROS · ZERAR NUMERAÇÃO"""
-        bar = tk.Frame(self, bg=_C["bar_bg"], height=52)
+        """Barra superior padrão (58px, #FFFFFF): VOLTAR · Buscar · FILTROS · ZERAR NUMERAÇÃO"""
+        h_bg = HEADER_STYLE["bg"]
+        bar = tk.Frame(self, bg=h_bg, height=HEADER_STYLE["height"])
         bar.pack(side="top", fill="x")
         bar.pack_propagate(False)
 
-        # ── Botão VOLTAR ──────────────────────────────────────────────────────
-        btn_back = tk.Frame(bar, bg=_C["bar_bg"], cursor="hand2")
-        btn_back.pack(side="left", padx=(12, 16), fill="y")
+        # ── Botão < VOLTAR (SHIFT + ESC) padrão ───────────────────────────────
+        self.btn_voltar = StandardBackButton(bar, command=self._on_voltar)
+        self.btn_voltar.pack(side="left", fill="y")
 
-        lbl_arr = ctk.CTkLabel(
-            btn_back,
-            image=self._img_chevron,
-            text="",
-            width=11,
-            height=15,
-            fg_color="transparent"
+        # ── Direita: ZERAR NUMERAÇÃO (hover mudança de cor + salto) ───────────
+        hdr_h = HEADER_STYLE["height"]
+        cv_zerar = tk.Canvas(
+            bar, width=164, height=hdr_h, bg=h_bg, bd=0, highlightthickness=0, cursor="hand2",
         )
-        lbl_arr.pack(side="left", padx=(4, 8))
+        cv_zerar.pack(side="right", fill="y")
+        self._btn_zerar_cv = cv_zerar
+        z_st = {"hov": False, "dy": 0, "target": 0, "job": None}
 
-        txt_box = tk.Frame(btn_back, bg=_C["bar_bg"])
-        txt_box.pack(side="left")
+        def _render_zerar():
+            cv_zerar.delete("all")
+            fg = "#0D47A1" if z_st["hov"] else _C["blue"]
+            cv_zerar.create_text(
+                82, hdr_h / 2.0 + z_st["dy"],
+                text="ZERAR NUMERAÇÃO",
+                font=get_header_font(10.5, "bold"),
+                fill=fg,
+                anchor="center",
+            )
 
-        lbl_v = tk.Label(
-            txt_box,
-            text="VOLTAR",
-            font=_get_font(10, "bold"),
-            fg=_C["back_fg"],
-            bg=_C["bar_bg"],
-            bd=0,
-            anchor="w",
-        )
-        lbl_v.pack(anchor="w")
+        def _step_zerar():
+            if z_st["job"] is not None:
+                try:
+                    cv_zerar.after_cancel(z_st["job"])
+                except Exception:
+                    pass
+                z_st["job"] = None
+            if not cv_zerar.winfo_exists():
+                return
+            diff = z_st["target"] - z_st["dy"]
+            if diff == 0:
+                _render_zerar()
+                return
+            z_st["dy"] += -1 if diff < 0 else 1
+            _render_zerar()
+            if z_st["dy"] != z_st["target"]:
+                z_st["job"] = cv_zerar.after(14, _step_zerar)
 
-        lbl_sc = tk.Label(
-            txt_box,
-            text="(SHIFT + ESC)",
-            font=_get_font(8),
-            fg=_C["shortcut_fg"],
-            bg=_C["bar_bg"],
-            bd=0,
-            anchor="w",
-        )
-        lbl_sc.pack(anchor="w")
-
-        for w in (btn_back, lbl_arr, txt_box, lbl_v, lbl_sc):
-            w.bind("<Button-1>", lambda _: self._on_voltar())
-            w.bind("<Enter>", lambda _: btn_back.configure(bg="#EFF6FF"))
-            w.bind("<Leave>", lambda _: btn_back.configure(bg=_C["bar_bg"]))
-
-        # Divisor vertical 1
-        tk.Frame(bar, bg=_C["bar_divider"], width=1).pack(side="left", fill="y", pady=10)
-
-        # ── Direita: ZERAR NUMERAÇÃO ──────────────────────────────────────────
-        frame_zerar = tk.Frame(bar, bg=_C["bar_bg"], cursor="hand2")
-        frame_zerar.pack(side="right", padx=(12, 16), fill="y")
-
-        lbl_zerar = tk.Label(
-            frame_zerar,
-            text="ZERAR NUMERAÇÃO",
-            font=_get_font(11, "bold"),
-            fg=_C["blue"],
-            bg=_C["bar_bg"],
-            bd=0,
-        )
-        lbl_zerar.pack(side="right", pady=14)
-        for w in (frame_zerar, lbl_zerar):
-            w.bind("<Button-1>", lambda _: self._on_zerar_numeracao())
-            w.bind("<Enter>", lambda _, z=lbl_zerar: z.configure(fg=_C["blue_hover"]))
-            w.bind("<Leave>", lambda _, z=lbl_zerar: z.configure(fg=_C["blue"]))
+        _render_zerar()
+        cv_zerar.bind("<Button-1>", lambda _e: self._on_zerar_numeracao())
+        cv_zerar.bind("<Enter>", lambda _e: (z_st.__setitem__("hov", True), z_st.__setitem__("target", -3), _step_zerar()))
+        cv_zerar.bind("<Leave>", lambda _e: (z_st.__setitem__("hov", False), z_st.__setitem__("target", 0), _step_zerar()))
 
         # Divisor vertical 3
-        tk.Frame(bar, bg=_C["bar_divider"], width=1).pack(side="right", fill="y", pady=10)
+        tk.Frame(bar, bg=HEADER_STYLE["divider"], width=1).pack(side="right", fill="y", pady=12)
 
-        # ── FILTROS ───────────────────────────────────────────────────────────
-        frame_filtros = tk.Frame(bar, bg=_C["bar_bg"], cursor="hand2")
-        frame_filtros.pack(side="right", padx=(14, 14), fill="y")
-
-        self._lbl_filtros_icon = ctk.CTkLabel(
-            frame_filtros,
-            image=self._img_filter,
-            text="",
-            width=16,
-            height=14,
-            fg_color="transparent"
+        # ── FILTROS (hover mudança de cor + salto) ─────────────────────────────
+        cv_filt = tk.Canvas(
+            bar, width=108, height=hdr_h, bg=h_bg, bd=0, highlightthickness=0, cursor="hand2",
         )
-        self._lbl_filtros_icon.pack(side="right", padx=(5, 0))
+        cv_filt.pack(side="right", fill="y")
+        self._btn_filtros_cv = cv_filt
+        f_st = {"hov": False, "dy": 0, "target": 0, "job": None}
 
-        self._lbl_filtros = tk.Label(
-            frame_filtros,
-            text="FILTROS",
-            font=_get_font(11, "bold"),
-            fg=_C["filters_fg"],
-            bg=_C["bar_bg"],
-            bd=0,
-        )
-        self._lbl_filtros.pack(side="right")
+        def _render_filt():
+            cv_filt.delete("all")
+            fg = _C["blue"] if (f_st["hov"] or self._filtros_open) else _C["filters_fg"]
+            ic = self._ico_filter_hover_tk if (f_st["hov"] or self._filtros_open) else self._ico_filter_tk
+            cy_f = hdr_h / 2.0 + f_st["dy"]
+            cv_filt.create_text(44, cy_f, text="FILTROS", font=get_header_font(10.5, "bold"), fill=fg, anchor="center")
+            cv_filt.create_image(82, cy_f, image=ic, anchor="center")
 
-        for w in (frame_filtros, self._lbl_filtros, self._lbl_filtros_icon):
-            w.bind("<Button-1>", lambda _: self._on_filtros())
+        def _step_filt():
+            if f_st["job"] is not None:
+                try:
+                    cv_filt.after_cancel(f_st["job"])
+                except Exception:
+                    pass
+                f_st["job"] = None
+            if not cv_filt.winfo_exists():
+                return
+            diff = f_st["target"] - f_st["dy"]
+            if diff == 0:
+                _render_filt()
+                return
+            f_st["dy"] += -1 if diff < 0 else 1
+            _render_filt()
+            if f_st["dy"] != f_st["target"]:
+                f_st["job"] = cv_filt.after(14, _step_filt)
+
+        self._render_filt_btn = _render_filt
+        _render_filt()
+        cv_filt.bind("<Button-1>", lambda _e: self._on_filtros())
+        cv_filt.bind("<Enter>", lambda _e: (f_st.__setitem__("hov", True), f_st.__setitem__("target", -3), _step_filt()))
+        cv_filt.bind("<Leave>", lambda _e: (f_st.__setitem__("hov", False), f_st.__setitem__("target", 0), _step_filt()))
 
         # Divisor vertical 2
-        tk.Frame(bar, bg=_C["bar_divider"], width=1).pack(side="right", fill="y", pady=10)
+        tk.Frame(bar, bg=HEADER_STYLE["divider"], width=1).pack(side="right", fill="y", pady=12)
 
         # ── Campo Buscar ──────────────────────────────────────────────────────
-        search_wrap = tk.Frame(bar, bg=_C["bar_bg"])
-        search_wrap.pack(side="left", fill="both", expand=True, padx=16, pady=8)
+        search_wrap = tk.Frame(bar, bg=h_bg)
+        search_wrap.pack(side="left", fill="both", expand=True, padx=18, pady=11)
 
-        search_border = tk.Frame(search_wrap, bg=_C["bar_divider"], bd=0, height=36)
+        search_border = tk.Frame(search_wrap, bg=HEADER_STYLE["divider"], bd=0, height=36)
         search_border.pack(side="left", fill="x", expand=True)
         search_border.pack_propagate(False)
 
@@ -1764,7 +1739,7 @@ class UltimasVendasPage(ctk.CTkFrame):
 
         self._entry_search = tk.Entry(
             search_inner,
-            font=_get_font(12),
+            font=get_header_font(11),
             fg="#94A3B8",
             bg="#FFFFFF",
             bd=0,
@@ -1781,8 +1756,8 @@ class UltimasVendasPage(ctk.CTkFrame):
         self._entry_search.bind("<KeyRelease>", self._on_search_key_release)
         self._entry_search.bind("<Escape>", self._on_search_escape)
 
-        # Linha divisória inferior da barra
-        tk.Frame(self, bg=_C["bar_divider"], height=1).pack(side="top", fill="x")
+        # Linha divisória inferior padrão da barra
+        tk.Frame(self, bg=HEADER_STYLE["divider"], height=1).pack(side="top", fill="x")
 
     def _build_filter_panel(self):
         """Painel expansível de filtros avançados por período (100% fiel a media_1795280404288_e7187a0c.png)."""
@@ -1968,154 +1943,129 @@ class UltimasVendasPage(ctk.CTkFrame):
         tk.Frame(self._filter_panel, bg="#BDBDBD", height=1).pack(side="bottom", fill="x")
         tk.Frame(self._filter_panel, bg="#E8E8E8", height=1).pack(side="bottom", fill="x")
 
-    def _build_table_header(self):
-        """Cabeçalho fixo das colunas da tabela."""
-        hdr = tk.Frame(self, bg=_C["header_bg"], height=28)
-        hdr.pack(side="top", fill="x")
-        hdr.pack_propagate(False)
+    def _build_table_card(self):
+        """Card branco arredondado flutuante com tabela nítida (Status badges + strikethrough)."""
+        wrap = tk.Frame(self, bg=_C["page_bg"])
+        wrap.pack(side="top", fill="both", expand=True, padx=14, pady=(10, 10))
 
-        # Colunas: relx, relwidth, label, anchor
-        cols = [
-            (0.013, 0.158, "Código",      "w"),
-            (0.175, 0.157, "Data / Hora", "w"),
-            (0.335, 0.232, "Cliente",     "w"),
-            (0.572, 0.098, "Número",      "w"),
-            (0.674, 0.138, "Valor",       "w"),
-            (0.816, 0.118, "Nota Fiscal", "w"),
-            (0.940, 0.050, "Ações",       "center"),
-        ]
-
-        for relx, relw, text, anchor in cols:
-            tk.Label(
-                hdr,
-                text=text,
-                font=_get_font(-11),
-                fg=_C["header_fg"],
-                bg=_C["header_bg"],
-                bd=0,
-                anchor=anchor,
-            ).place(relx=relx, rely=0.0, relwidth=relw, relheight=1.0)
-
-        tk.Frame(self, bg=_C["bar_divider"], height=1).pack(side="top", fill="x")
-
-    def _build_bottom_bar(self):
-        """Barra de paginação fixada na base com chevrons vetoriais perfeitamente alinhados."""
-        self._bottom_bar = tk.Frame(self, bg=_C["body_bg"], height=38)
-        self._bottom_bar.pack(side="bottom", fill="x")
-        self._bottom_bar.pack_propagate(False)
-
-        tk.Frame(self._bottom_bar, bg=_C["bar_divider"], height=1).pack(side="top", fill="x")
-
-        self._bottom_bar_right_box = tk.Frame(self._bottom_bar, bg=_C["body_bg"])
-        self._bottom_bar_right_box.pack(side="right", fill="y", padx=(0, 24))
-
-        # ── Botão PRÓXIMO ──
-        self._btn_next_box = tk.Frame(self._bottom_bar_right_box, bg=_C["body_bg"], cursor="hand2")
-        self._btn_next_box.pack(side="right", padx=(16, 0))
-
-        self._lbl_next = tk.Label(
-            self._btn_next_box,
-            text="PRÓXIMO",
-            font=_get_font(10, "bold"),
-            fg=_C["pag_btn_fg"],
-            bg=_C["body_bg"],
-            cursor="hand2",
+        self._tbl_card = _FloatingCard(
+            wrap,
+            pad_x=10,
+            pad_top=6,
+            pad_bot=14,
+            radius=12,
+            alpha=22,
+            screen_bg=_C["page_bg"],
         )
-        self._lbl_next.pack(side="left", padx=(0, 4))
+        self._tbl_card.pack(fill="both", expand=True)
 
-        self._ic_next = ctk.CTkLabel(
-            self._btn_next_box,
-            image=self._img_pag_next,
-            text="",
-            width=6,
-            height=10,
-            fg_color="transparent",
-            cursor="hand2",
-        )
-        self._ic_next.pack(side="left")
+        body = self._tbl_card.body
+        self._tbl_cv = tk.Canvas(body, bg="#FFFFFF", bd=0, highlightthickness=0)
+        self._tbl_cv.pack(side="top", fill="both", expand=True, padx=4, pady=(6, 0))
+        self._tbl_cv.bind("<Configure>", self._on_tbl_configure)
+        self._tbl_cv.bind("<Motion>", self._on_tbl_motion)
+        self._tbl_cv.bind("<Leave>", self._on_tbl_leave)
+        self._tbl_cv.bind("<Button-1>", self._on_tbl_click)
+        self._tbl_cv.bind("<MouseWheel>", self._on_mousewheel)
 
-        # ── Botão VOLTAR ──
-        self._btn_prev_box = tk.Frame(self._bottom_bar_right_box, bg=_C["body_bg"], cursor="hand2")
-        self._btn_prev_box.pack(side="right", padx=(16, 0))
+        tk.Frame(body, bg="#E2E8F0", height=1).pack(side="top", fill="x", padx=12)
+        self._pag_cv = tk.Canvas(body, bg="#FFFFFF", height=40, bd=0, highlightthickness=0)
+        self._pag_cv.pack(side="top", fill="x", padx=12, pady=(0, 2))
+        self._pag_cv.bind("<Configure>", lambda _e: self._draw_pagination())
+        self._pag_cv.bind("<Motion>", self._on_pag_motion)
+        self._pag_cv.bind("<Button-1>", self._on_pag_click)
 
-        self._ic_prev = ctk.CTkLabel(
-            self._btn_prev_box,
-            image=self._img_pag_prev,
-            text="",
-            width=6,
-            height=10,
-            fg_color="transparent",
-            cursor="hand2",
-        )
-        self._ic_prev.pack(side="left", padx=(0, 4))
-
-        self._lbl_prev = tk.Label(
-            self._btn_prev_box,
-            text="VOLTAR",
-            font=_get_font(10, "bold"),
-            fg=_C["pag_btn_fg"],
-            bg=_C["body_bg"],
-            cursor="hand2",
-        )
-        self._lbl_prev.pack(side="left")
-
-        # ── Texto "1 - 1 de 1" ──
-        self._lbl_pagination = tk.Label(
-            self._bottom_bar_right_box,
-            text="1 - 1 de 1",
-            font=_get_font(10),
-            fg=_C["pag_fg"],
-            bg=_C["body_bg"],
-        )
-        self._lbl_pagination.pack(side="right", padx=(0, 8))
-
-    def _build_table_body(self):
-        """Área scrollável das linhas de venda."""
-        self._canvas_container = tk.Frame(self, bg=_C["body_bg"])
-        self._canvas_container.pack(side="top", fill="both", expand=True)
-
-        self._canvas = tk.Canvas(
-            self._canvas_container,
-            bg=_C["body_bg"],
-            bd=0,
-            highlightthickness=0,
-        )
-        self._scrollbar = tk.Scrollbar(
-            self._canvas_container,
-            orient="vertical",
-            command=self._canvas.yview,
-        )
-        self._canvas.configure(yscrollcommand=self._scrollbar.set)
-
-        self._table_rows_frame = tk.Frame(self._canvas, bg=_C["body_bg"])
-        self._window_id = self._canvas.create_window(
-            (0, 0), window=self._table_rows_frame, anchor="nw"
-        )
-
-        self._table_rows_frame.bind("<Configure>", self._on_frame_configure)
-        self._canvas.bind("<Configure>", self._on_canvas_configure)
-        self._canvas.pack(side="left", fill="both", expand=True)
-
-        self._canvas.bind_all("<MouseWheel>", self._on_mousewheel)
-
-    def _on_frame_configure(self, event=None):
-        self._canvas.configure(scrollregion=self._canvas.bbox("all"))
-
-    def _on_canvas_configure(self, event):
-        self._canvas.itemconfig(self._window_id, width=event.width)
+    def _on_tbl_configure(self, event):
+        if event.width < 200 or event.height < 80:
+            return
+        avail = max(100, event.height - 44)
+        new_pp = max(5, min(14, avail // 50))
+        if new_pp != self._per_page:
+            self._per_page = new_pp
+            total_pages = max(1, (len(self._filtered_vendas) + self._per_page - 1) // self._per_page)
+            if self._page_idx >= total_pages:
+                self._page_idx = total_pages - 1
+        self._draw_table()
+        self._draw_pagination()
 
     def _on_mousewheel(self, event):
         if not self.winfo_ismapped():
             return
-        try:
-            self._canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-        except Exception:
-            pass
+        total_pages = max(1, (len(self._filtered_vendas) + self._per_page - 1) // self._per_page)
+        if total_pages <= 1:
+            return
+        step = -1 if event.delta > 0 else 1
+        nxt = max(0, min(total_pages - 1, self._page_idx + step))
+        if nxt != self._page_idx:
+            self._page_idx = nxt
+            self._hover_row = None
+            self._hover_kebab = None
+            self._draw_table()
+            self._draw_pagination()
+
+    def _get_box(self, key, w, h, radius, bg_hex, border_hex=None, border_px=1.15):
+        if key not in self._box_cache:
+            self._box_cache[key] = _make_box_img(
+                w, h, radius,
+                _hex_to_rgba(bg_hex),
+                _hex_to_rgba(border_hex) if border_hex else None,
+                border_px=border_px,
+                master=self._tbl_cv,
+            )
+        return self._box_cache[key]
+
+    @staticmethod
+    def _status_badge_style(status_str: str) -> tuple[str, str, str]:
+        if status_str == "Cancelado":
+            return ("#FEE2E2", "#FCA5A5", "#DC2626")
+        if status_str == "A Prazo":
+            return ("#FEF3C7", "#FCD34D", "#B45309")
+        if status_str == "Orçamento":
+            return ("#DBEAFE", "#93C5FD", "#1D4ED8")
+        return ("#DCFCE7", "#86EFAC", "#047857")
 
     # ── Dados e Renderização ──────────────────────────────────────────────────
 
+    def _resolve_venda_statuses(self):
+        status_map = {}
+        cred_cache = {}
+        for v in self._vendas:
+            v_key = id(v)
+            raw_st = str(v.get("status") or "").strip().lower()
+            if v.get("cancelada") or raw_st in ("cancelada", "cancelado"):
+                status_map[v_key] = "Cancelado"
+                continue
+            if is_orcamento_record(v):
+                status_map[v_key] = "Orçamento"
+                continue
+            if _is_venda_a_prazo(v) > 0.005:
+                cid = v.get("cliente_id")
+                cname = str(v.get("cliente") or "").strip()
+                ck = (cid, cname.lower())
+                if ck not in cred_cache:
+                    try:
+                        pedidos_cli, _ = get_pedidos_cliente(cid, cname)
+                    except Exception:
+                        pedidos_cli = []
+                    cred_cache[ck] = pedidos_cli
+                num = v.get("numero")
+                cod = str(v.get("codigo") or "")
+                matched = None
+                for p in cred_cache[ck]:
+                    if (cod and p.get("codigo") == cod) or (num not in (None, "") and str(p.get("numero")) == str(num)):
+                        matched = p
+                        break
+                if matched is not None and float(matched.get("saldo_restante") or 0.0) <= 0.005:
+                    status_map[v_key] = "Pago"
+                else:
+                    status_map[v_key] = "A Prazo"
+                continue
+            status_map[v_key] = "Pago"
+        self._status_map = status_map
+
     def refresh_vendas(self):
-        self._vendas = get_ultimas_vendas()
+        self._vendas = get_ultimas_vendas_e_orcamentos()
+        self._resolve_venda_statuses()
         self._apply_filter()
 
     def _apply_filter(self):
@@ -2125,7 +2075,6 @@ class UltimasVendasPage(ctk.CTkFrame):
 
         filtered = []
         for v in self._vendas:
-            # 1. Filtro por período de data
             if de_date or ate_date:
                 v_date = _parse_date(v.get("data_hora", ""))
                 if v_date:
@@ -2136,14 +2085,14 @@ class UltimasVendasPage(ctk.CTkFrame):
                 else:
                     continue
 
-            # 2. Filtro por busca textual
+            st_lbl = self._status_map.get(id(v), "Pago")
             if term and not self._is_placeholder:
                 haystack = " ".join([
                     str(v.get("codigo", "")),
                     str(v.get("data_hora", "")),
                     str(v.get("cliente", "")),
                     str(v.get("numero", "")),
-                    str(v.get("nota_fiscal", "")),
+                    st_lbl,
                     f"{v.get('valor', 0.0):.2f}".replace(".", ","),
                 ]).lower()
                 if term not in haystack:
@@ -2152,232 +2101,280 @@ class UltimasVendasPage(ctk.CTkFrame):
             filtered.append(v)
 
         self._filtered_vendas = filtered
-        self._render_rows()
-        self._update_pagination()
+        self._page_idx = 0
+        self._hover_row = None
+        self._hover_kebab = None
+        self._draw_table()
+        self._draw_pagination()
 
-    def _render_rows(self):
-        for child in self._table_rows_frame.winfo_children():
-            child.destroy()
-
-        if not self._filtered_vendas:
-            # Fundo quando não há pedidos: idêntico ao fundo da página (#F3F5F9)
-            bg_empty = _C["page_bg"]
-            self._table_rows_frame.configure(bg=bg_empty)
-            self._canvas.configure(bg=bg_empty)
-            self._canvas_container.configure(bg=bg_empty)
-            if hasattr(self, "_bottom_bar"):
-                self._bottom_bar.configure(bg=bg_empty)
-            if hasattr(self, "_bottom_bar_right_box"):
-                self._bottom_bar_right_box.configure(bg=bg_empty)
-            if hasattr(self, "_btn_next_box"):
-                self._btn_next_box.configure(bg=bg_empty)
-            if hasattr(self, "_lbl_next"):
-                self._lbl_next.configure(bg=bg_empty)
-            if hasattr(self, "_btn_prev_box"):
-                self._btn_prev_box.configure(bg=bg_empty)
-            if hasattr(self, "_lbl_prev"):
-                self._lbl_prev.configure(bg=bg_empty)
-            if hasattr(self, "_lbl_pagination"):
-                self._lbl_pagination.configure(bg=bg_empty)
-
-            tk.Label(
-                self._table_rows_frame,
-                text="Sem dados para mostrar",
-                font=_get_font(-11),
-                fg=_C["empty_fg"],
-                bg=bg_empty,
-                pady=12,
-            ).pack(fill="x")
+    def _draw_table(self):
+        cv = getattr(self, "_tbl_cv", None)
+        if cv is None:
             return
+        cv.delete("all")
+        self._tbl_hits = []
 
-        # Restaura fundo padrão da tabela quando há pedidos
-        bg_body = _C["body_bg"]
-        self._table_rows_frame.configure(bg=bg_body)
-        self._canvas.configure(bg=bg_body)
-        self._canvas_container.configure(bg=bg_body)
-        if hasattr(self, "_bottom_bar"):
-            self._bottom_bar.configure(bg=bg_body)
-        if hasattr(self, "_bottom_bar_right_box"):
-            self._bottom_bar_right_box.configure(bg=bg_body)
-        if hasattr(self, "_btn_next_box"):
-            self._btn_next_box.configure(bg=bg_body)
-        if hasattr(self, "_lbl_next"):
-            self._lbl_next.configure(bg=bg_body)
-        if hasattr(self, "_btn_prev_box"):
-            self._btn_prev_box.configure(bg=bg_body)
-        if hasattr(self, "_lbl_prev"):
-            self._lbl_prev.configure(bg=bg_body)
-        if hasattr(self, "_lbl_pagination"):
-            self._lbl_pagination.configure(bg=bg_body)
+        cw = int(cv.winfo_width() or 1100)
+        if cw < 240:
+            cw = 1100
+        ch = int(cv.winfo_height() or 420)
 
-        for idx, venda in enumerate(self._filtered_vendas):
-            self._render_single_row(venda, idx)
+        hdr_h = 42
+        row_h = 50
 
-    def _render_single_row(self, venda: dict, idx: int):
-        is_cancelada = bool(venda.get("cancelada") or venda.get("status") == "Cancelada")
+        x_cod = max(16, int(cw * 0.022))
+        x_dt  = int(cw * 0.195)
+        x_cli = int(cw * 0.345)
+        x_num = int(cw * 0.595)
+        x_val = int(cw * 0.695)
+        x_st  = int(cw * 0.845)
+        x_act = int(cw * 0.955)
 
-        if is_cancelada:
-            # Linha cancelada: fundo branco e texto cinza claro #C8C8C8 (100% fiel à imagem)
-            row_bg = _C["row_canceled_bg"]
-            hover_bg = _C["row_canceled_hover"]
-            text_fg = _C["row_canceled_fg"]
-            num_fg = _C["row_canceled_fg"]
-            num_weight = "normal"
-            kebab_img = self._img_kebab_muted
-        else:
-            # Zebra striping: linha 0, 2, 4… → #EEEEEE  |  linha 1, 3, 5… → #FFFFFF
-            row_bg = _C["row_even"] if idx % 2 == 0 else _C["row_odd"]
-            hover_bg = _C["row_hover_even"] if idx % 2 == 0 else _C["row_hover_odd"]
-            text_fg = _C["row_fg"]
-            num_fg = _C["row_num_fg"]
-            num_weight = "bold"
-            kebab_img = self._img_kebab
+        f_hdr = get_header_font(10, "semibold")
+        cv.create_rectangle(0, 0, cw, hdr_h, fill="#FFFFFF", outline="")
+        for hx, htxt, hanc in (
+            (x_cod, "Código", "w"),
+            (x_dt,  "Data / Hora", "w"),
+            (x_cli, "Cliente", "w"),
+            (x_num, "Número", "w"),
+            (x_val, "Valor", "w"),
+            (x_st,  "Status", "center"),
+            (x_act, "Ações", "center"),
+        ):
+            cv.create_text(hx, hdr_h // 2, text=htxt, font=f_hdr, fill="#64748B", anchor=hanc)
+        cv.create_line(8, hdr_h - 1, cw - 8, hdr_h - 1, fill="#E2E8F0")
 
-        row = tk.Frame(self._table_rows_frame, bg=row_bg, height=34)
-        row.pack(fill="x")
-        row.pack_propagate(False)
-
-        codigo    = str(venda.get("codigo", ""))
-        data_hora = str(venda.get("data_hora", ""))
-        cliente   = str(venda.get("cliente", "Consumidor Final - Padrão"))
-        numero    = str(venda.get("numero", ""))
-
-        try:
-            val_f = float(venda.get("valor", 0.0))
-            # Formato brasileiro: R$ 22,90
-            valor_str = "R$ " + f"{val_f:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-        except (ValueError, TypeError):
-            valor_str = "R$ 0,00"
-
-        nota_fiscal = str(venda.get("nota_fiscal", "Pendente"))
-
-        # ── Labels de cada coluna ──────────────────────────────────────────
-        lbl_cod = tk.Label(row, text=codigo, font=_get_font(-11),
-                           fg=text_fg, bg=row_bg, anchor="w", bd=0)
-        lbl_cod.place(relx=0.013, rely=0.0, relwidth=0.158, relheight=1.0)
-
-        lbl_dt = tk.Label(row, text=data_hora, font=_get_font(-11),
-                          fg=text_fg, bg=row_bg, anchor="w", bd=0)
-        lbl_dt.place(relx=0.175, rely=0.0, relwidth=0.157, relheight=1.0)
-
-        lbl_cli = tk.Label(row, text=cliente, font=_get_font(-11),
-                           fg=text_fg, bg=row_bg, anchor="w", bd=0)
-        lbl_cli.place(relx=0.335, rely=0.0, relwidth=0.232, relheight=1.0)
-
-        lbl_num = tk.Label(row, text=numero, font=_get_font(-11, num_weight),
-                           fg=num_fg, bg=row_bg, anchor="w", bd=0)
-        lbl_num.place(relx=0.572, rely=0.0, relwidth=0.098, relheight=1.0)
-
-        lbl_val = tk.Label(row, text=valor_str, font=_get_font(-11),
-                           fg=text_fg, bg=row_bg, anchor="w", bd=0)
-        lbl_val.place(relx=0.674, rely=0.0, relwidth=0.138, relheight=1.0)
-
-        # Badge Nota Fiscal (Pendente: laranja, Emitida: verde)
-        if nota_fiscal == "Emitida":
-            badge_border = "#4CAF50"
-            badge_fg = "#2E7D32"
-        else:
-            badge_border = _C["badge_border"]
-            badge_fg = _C["badge_fg"]
-
-        nf_frame = tk.Frame(
-            row, bg=row_bg,
-            highlightthickness=1,
-            highlightbackground=badge_border,
-            highlightcolor=badge_border,
-            bd=0,
-        )
-        nf_frame.place(relx=0.816, rely=0.5, anchor="w", width=68, height=20)
-
-        lbl_nf = tk.Label(
-            nf_frame, text=nota_fiscal,
-            font=_get_font(-10, "bold"),
-            fg=badge_fg, bg=row_bg, bd=0,
-        )
-        lbl_nf.pack(fill="both", expand=True)
-
-        # Kebab ⋮
-        btn_kebab = ctk.CTkLabel(
-            row, image=kebab_img, text="",
-            width=18, height=22,
-            fg_color="transparent", cursor="hand2",
-        )
-        btn_kebab.place(relx=0.965, rely=0.5, anchor="center")
-        btn_kebab.bind("<Button-1>", lambda e, v=venda: self._show_kebab_menu(e, v))
-
-        # Divisor inferior
-        tk.Frame(row, bg=_C["row_div"], height=1).pack(side="bottom", fill="x")
-
-        # Linhas de strikethrough por coluna: largura exata do texto de cada label
-        strikethroughs = []
-        if is_cancelada:
-            text_labels = [lbl_cod, lbl_dt, lbl_cli, lbl_num, lbl_val, lbl_nf]
-            for lbl in text_labels:
-                st = tk.Frame(row, bg="#C8C8C8", height=1)
-                strikethroughs.append((lbl, st))
-
-            def _place_strikethroughs(event=None):
-                row.update_idletasks()
-                row_w = row.winfo_width()
-                if row_w <= 1:
-                    return
-                row_rx = row.winfo_rootx()
-                for lbl, st in strikethroughs:
-                    try:
-                        font_obj = tkfont.Font(font=lbl.cget("font"))
-                        txt_w = font_obj.measure(lbl.cget("text"))
-                        # Posição x do label relativa ao row (funciona com labels aninhados)
-                        lbl_abs_x = lbl.winfo_rootx() - row_rx
-                        lbl_w = lbl.winfo_width()
-                        # Compensar alinhamento central (badge Nota Fiscal é center)
-                        anchor = lbl.cget("anchor") if lbl.keys().__contains__("anchor") else "center"
-                        if anchor in ("center", ""):
-                            offset = max(0, (lbl_w - txt_w) // 2)
-                        else:
-                            offset = 0
-                        st.place(x=lbl_abs_x + offset, rely=0.5, width=txt_w, height=1)
-                    except Exception:
-                        pass
-
-            row.bind("<Configure>", _place_strikethroughs, add="+")
-
-        # Hover suave e sem flicker entre widgets da linha
-        all_row_widgets = [row, lbl_cod, lbl_dt, lbl_cli, lbl_num, lbl_val, nf_frame, lbl_nf, btn_kebab]
-        if is_cancelada:
-            all_row_widgets.extend(st for _, st in strikethroughs)
-
-        def _set_row_bg(color):
-            row.configure(bg=color)
-            for w in (lbl_cod, lbl_dt, lbl_cli, lbl_num, lbl_val, nf_frame, lbl_nf):
-                try:
-                    w.configure(bg=color)
-                except Exception:
-                    pass
-
-        def _enter(e):
-            _set_row_bg(hover_bg)
-
-        def _leave(e):
-            try:
-                x, y = row.winfo_pointerxy()
-                rx, ry = row.winfo_rootx(), row.winfo_rooty()
-                rw, rh = row.winfo_width(), row.winfo_height()
-                if rx <= x < rx + rw and ry <= y < ry + rh:
-                    return
-            except Exception:
-                pass
-            _set_row_bg(row_bg)
-
-        for w in all_row_widgets:
-            w.bind("<Enter>", _enter, add="+")
-            w.bind("<Leave>", _leave, add="+")
-
-    def _update_pagination(self):
         total = len(self._filtered_vendas)
         if total == 0:
-            self._lbl_pagination.configure(text="0 - 0 de 0")
-        else:
-            self._lbl_pagination.configure(text=f"1 - {total} de {total}")
+            cv.create_text(
+                cw // 2, hdr_h + max(80, (ch - hdr_h) // 2),
+                text="Nenhuma venda encontrada.",
+                font=get_header_font(11),
+                fill="#64748B",
+                anchor="center",
+            )
+            return
+
+        start = self._page_idx * self._per_page
+        page_rows = self._filtered_vendas[start:start + self._per_page]
+
+        f_cell = get_header_font(10)
+        f_num  = get_header_font(10.5, "bold")
+        f_badge = get_header_font(9.5, "semibold")
+        f_cell_obj = tkfont.Font(font=f_cell, root=cv)
+        f_num_obj = tkfont.Font(font=f_num, root=cv)
+        f_badge_obj = tkfont.Font(font=f_badge, root=cv)
+        cli_max_w = max(120, x_num - x_cli - 18)
+
+        for idx_r, v in enumerate(page_rows):
+            y0 = hdr_h + idx_r * row_h
+            y1 = y0 + row_h
+            yc = (y0 + y1) // 2
+
+            st_lbl = self._status_map.get(id(v), "Pago")
+            is_canc = (st_lbl == "Cancelado")
+            row_bg = "#F8FAFC" if self._hover_row == idx_r else "#FFFFFF"
+            cv.create_rectangle(6, y0, cw - 6, y1 - 1, fill=row_bg, outline="")
+
+            cod_s = str(v.get("codigo") or "")
+            dt_s  = str(v.get("data_hora") or "")
+            cli_s = str(v.get("cliente") or "Consumidor Final - Padrão")
+            while len(cli_s) > 4 and f_cell_obj.measure(cli_s) > cli_max_w:
+                cli_s = cli_s[:-4].rstrip() + "..."
+            num_s = str(v.get("numero") or "")
+            try:
+                val_f = float(v.get("valor") or 0.0)
+                val_s = "R$ " + f"{val_f:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+            except Exception:
+                val_s = "R$ 0,00"
+
+            txt_fg = "#94A3B8" if is_canc else "#334155"
+            cli_fg = "#94A3B8" if is_canc else "#1E293B"
+            num_fg = "#94A3B8" if is_canc else "#0B1B33"
+            num_fn = f_cell if is_canc else f_num
+
+            cols_drawn = [
+                (x_cod, cod_s, f_cell, f_cell_obj, txt_fg),
+                (x_dt,  dt_s,  f_cell, f_cell_obj, txt_fg),
+                (x_cli, cli_s, f_cell, f_cell_obj, cli_fg),
+                (x_num, num_s, num_fn, f_cell_obj if is_canc else f_num_obj, num_fg),
+                (x_val, val_s, f_cell, f_cell_obj, cli_fg),
+            ]
+            for cx_t, c_txt, c_fn, c_mobj, c_fg in cols_drawn:
+                cv.create_text(cx_t, yc, text=c_txt, font=c_fn, fill=c_fg, anchor="w")
+                if is_canc and c_txt:
+                    tw_s = c_mobj.measure(c_txt)
+                    cv.create_line(cx_t, yc, cx_t + tw_s, yc, fill="#94A3B8", width=1)
+
+            # Badge de Status arredondado 4x BOX
+            b_bg, b_bd, b_fg = self._status_badge_style(st_lbl)
+            bw = max(68, f_badge_obj.measure(st_lbl) + 22)
+            bh = 26
+            badge_img = self._get_box(("st", st_lbl, bw, bh), bw, bh, 7, b_bg, b_bd, border_px=1.0)
+            cv.create_image(x_st, yc, image=badge_img, anchor="center")
+            cv.create_text(x_st, yc - 1.5, text=st_lbl, font=f_badge, fill=b_fg, anchor="center")
+
+            # Botão Ações ⋮ (com destaque azul + salto vertical no hover)
+            is_kh = (self._hover_kebab == idx_r)
+            dy_k = self._kebab_dy if is_kh else 0
+            k_tag = ("kebab_active",) if is_kh else ()
+            if is_kh:
+                k_hov = self._get_box(("k_hov_blue", 32, 32), 32, 32, 8, "#EDF3FB", "#C4D7ED", border_px=1.0)
+                cv.create_image(x_act, yc + dy_k, image=k_hov, anchor="center", tags=k_tag)
+            k_ico = (
+                self._ico_kebab_muted_tk
+                if is_canc
+                else (self._ico_kebab_hover_tk if is_kh else self._ico_kebab_tk)
+            )
+            cv.create_image(x_act, yc + dy_k, image=k_ico, anchor="center", tags=k_tag)
+            self._tbl_hits.append((x_act - 18, y0 + 4, x_act + 18, y1 - 4, ("kebab", idx_r, v)))
+
+            if idx_r < len(page_rows) - 1 or (y1 + row_h) < ch:
+                cv.create_line(8, y1 - 1, cw - 8, y1 - 1, fill="#E2E8F0")
+
+    def _draw_pagination(self):
+        pcv = getattr(self, "_pag_cv", None)
+        if pcv is None:
+            return
+        pcv.delete("all")
+        self._pag_hits = []
+        pw = int(pcv.winfo_width() or 1060)
+        if pw < 200:
+            pw = 1060
+        total = len(self._filtered_vendas)
+        if total == 0:
+            pcv.create_text(4, 20, text="Exibindo 0 vendas", font=get_header_font(9.5), fill="#64748B", anchor="w")
+            return
+        start = self._page_idx * self._per_page + 1
+        end = min(total, start + self._per_page - 1)
+        total_pages = max(1, (total + self._per_page - 1) // self._per_page)
+        pcv.create_text(
+            4, 20,
+            text=f"Exibindo {start}-{end} de {total} vendas",
+            font=get_header_font(9.5), fill="#64748B", anchor="w",
+        )
+
+        # Controles de paginação à direita
+        x_cur = pw - 4
+        next_en = self._page_idx < total_pages - 1
+        prev_en = self._page_idx > 0
+        next_fg = "#0B1B33" if next_en else "#94A3B8"
+        prev_fg = "#0B1B33" if prev_en else "#94A3B8"
+
+        f_pag = get_header_font(9.5, "semibold")
+        pcv.create_text(x_cur, 20, text="Próximo  ›", font=f_pag, fill=next_fg, anchor="e")
+        if next_en:
+            self._pag_hits.append((x_cur - 74, 4, x_cur + 4, 36, ("next", None)))
+        x_cur -= 82
+
+        # Número(s) da página
+        max_show = min(5, total_pages)
+        p_start = max(0, min(self._page_idx - 2, total_pages - max_show))
+        for p_i in reversed(range(p_start, p_start + max_show)):
+            cur = (p_i == self._page_idx)
+            xc = x_cur - 13
+            if cur:
+                pill = self._get_box(("pg_act",), 26, 24, 6, "#0B1B33")
+                pcv.create_image(xc, 20, image=pill, anchor="center")
+                pcv.create_text(xc, 19, text=str(p_i + 1), font=get_header_font(9.5, "bold"), fill="#FFFFFF", anchor="center")
+            else:
+                pcv.create_text(xc, 19, text=str(p_i + 1), font=get_header_font(9.5), fill="#475569", anchor="center")
+                self._pag_hits.append((xc - 13, 6, xc + 13, 34, ("page", p_i)))
+            x_cur -= 30
+
+        x_cur -= 8
+        pcv.create_text(x_cur, 20, text="‹  Anterior", font=f_pag, fill=prev_fg, anchor="e")
+        if prev_en:
+            self._pag_hits.append((x_cur - 74, 4, x_cur + 4, 36, ("prev", None)))
+
+    def _step_kebab_jump(self):
+        if getattr(self, "_kebab_anim_job", None) is not None:
+            try:
+                self.after_cancel(self._kebab_anim_job)
+            except Exception:
+                pass
+            self._kebab_anim_job = None
+        if self._hover_kebab is None or not hasattr(self, "_tbl_cv") or not self._tbl_cv.winfo_exists():
+            return
+        if self._kebab_dy > -3:
+            self._kebab_dy -= 1
+            self._tbl_cv.move("kebab_active", 0, -1)
+            if self._kebab_dy > -3:
+                self._kebab_anim_job = self.after(14, self._step_kebab_jump)
+
+    def _on_tbl_motion(self, event):
+        row_idx = None
+        if event.y >= 42:
+            r_cand = (event.y - 42) // 50
+            start = self._page_idx * self._per_page
+            count = min(self._per_page, max(0, len(self._filtered_vendas) - start))
+            if 0 <= r_cand < count:
+                row_idx = r_cand
+        kebab_hit = None
+        for x1, y1, x2, y2, payload in self._tbl_hits:
+            if x1 <= event.x <= x2 and y1 <= event.y <= y2 and payload[0] == "kebab":
+                kebab_hit = payload[1]
+                break
+        self._tbl_cv.configure(cursor="hand2" if kebab_hit is not None else "")
+        if row_idx != self._hover_row or kebab_hit != self._hover_kebab:
+            kebab_changed = (kebab_hit != self._hover_kebab)
+            self._hover_row = row_idx
+            self._hover_kebab = kebab_hit
+            if kebab_changed:
+                if getattr(self, "_kebab_anim_job", None) is not None:
+                    try:
+                        self.after_cancel(self._kebab_anim_job)
+                    except Exception:
+                        pass
+                    self._kebab_anim_job = None
+                self._kebab_dy = 0
+            self._draw_table()
+            if kebab_changed and kebab_hit is not None:
+                self._kebab_anim_job = self.after(14, self._step_kebab_jump)
+
+    def _on_tbl_leave(self, _event=None):
+        self._tbl_cv.configure(cursor="")
+        if getattr(self, "_kebab_anim_job", None) is not None:
+            try:
+                self.after_cancel(self._kebab_anim_job)
+            except Exception:
+                pass
+            self._kebab_anim_job = None
+        if self._hover_row is not None or self._hover_kebab is not None:
+            self._hover_row = None
+            self._hover_kebab = None
+            self._kebab_dy = 0
+            self._draw_table()
+
+    def _on_tbl_click(self, event):
+        for x1, y1, x2, y2, payload in self._tbl_hits:
+            if x1 <= event.x <= x2 and y1 <= event.y <= y2:
+                if payload[0] == "kebab":
+                    self._show_kebab_menu(event, payload[2])
+                return
+
+    def _on_pag_motion(self, event):
+        hit = any(x1 <= event.x <= x2 and y1 <= event.y <= y2 for x1, y1, x2, y2, _ in self._pag_hits)
+        self._pag_cv.configure(cursor="hand2" if hit else "")
+
+    def _on_pag_click(self, event):
+        for x1, y1, x2, y2, (kind, val) in self._pag_hits:
+            if x1 <= event.x <= x2 and y1 <= event.y <= y2:
+                total_pages = max(1, (len(self._filtered_vendas) + self._per_page - 1) // self._per_page)
+                if kind == "prev" and self._page_idx > 0:
+                    self._page_idx -= 1
+                elif kind == "next" and self._page_idx < total_pages - 1:
+                    self._page_idx += 1
+                elif kind == "page":
+                    self._page_idx = val
+                self._hover_row = None
+                self._hover_kebab = None
+                self._draw_table()
+                self._draw_pagination()
+                return
+
+    def _update_pagination(self):
+        self._draw_pagination()
 
     # ── Handlers de Busca ─────────────────────────────────────────────────────
 
@@ -2414,6 +2411,18 @@ class UltimasVendasPage(ctk.CTkFrame):
 
     def close_active_dialog(self):
         """Fecha qualquer popup ou diálogo ativo e retorna True se fechou algo."""
+        closed_modal = False
+        for attr in ("_active_modal", "_active_scrim"):
+            w = getattr(self, attr, None)
+            setattr(self, attr, None)
+            if w is not None:
+                try:
+                    w.destroy()
+                    closed_modal = True
+                except Exception:
+                    pass
+        if closed_modal:
+            return True
         if hasattr(self, "_active_popup") and self._active_popup:
             try:
                 pop = self._active_popup
@@ -2458,12 +2467,12 @@ class UltimasVendasPage(ctk.CTkFrame):
         if self._filtros_open:
             self._filter_panel.place_forget()
             self._filtros_open = False
-            self._lbl_filtros.configure(fg=_C["filters_fg"])
         else:
-            self._filter_panel.place(x=0, y=53, relwidth=1.0, height=124)
-            self._filter_panel.lift()
+            self._filter_panel.place(x=0, y=59, relwidth=1.0, height=124)
+            tk.Misc.lift(self._filter_panel)
             self._filtros_open = True
-            self._lbl_filtros.configure(fg=_C["blue"])
+        if hasattr(self, "_render_filt_btn"):
+            self._render_filt_btn()
 
     def _on_aplicar_filtros(self):
         de_str = self._entry_de.get().strip() if not self._is_placeholder_de else ""
@@ -2477,7 +2486,8 @@ class UltimasVendasPage(ctk.CTkFrame):
         # Fecha a sobreposição para revelar a tabela de pedidos
         self._filter_panel.place_forget()
         self._filtros_open = False
-        self._lbl_filtros.configure(fg=_C["filters_fg"])
+        if hasattr(self, "_render_filt_btn"):
+            self._render_filt_btn()
 
     def _on_limpar_filtros(self):
         self._entry_de.delete(0, "end")
@@ -2515,9 +2525,15 @@ class UltimasVendasPage(ctk.CTkFrame):
             except Exception:
                 pass
 
-        is_cancelada = bool(venda.get("cancelada") or venda.get("status") == "Cancelada")
+        is_cancelada = bool(venda.get("cancelada") or str(venda.get("status") or "").strip().lower() in ("cancelada", "cancelado"))
         if is_cancelada:
             self._active_popup = AcoesVendaCanceladaPopup(
+                self,
+                venda=venda,
+                on_action=self._handle_popup_action,
+            )
+        elif is_orcamento_record(venda):
+            self._active_popup = AcoesOrcamentoPopup(
                 self,
                 venda=venda,
                 on_action=self._handle_popup_action,
@@ -2534,11 +2550,39 @@ class UltimasVendasPage(ctk.CTkFrame):
         numero = venda.get("numero", 1)
         codigo = str(venda.get("codigo", ""))
 
+        if action in ("editar_orcamento", "registrar_venda_orcamento"):
+            if self._app and hasattr(self._app, "_get_page"):
+                balcao = self._app._get_page("balcao")
+                self._app.navigate("balcao")
+                if hasattr(balcao, "load_orcamento"):
+                    balcao.load_orcamento(
+                        venda,
+                        open_pagamento=(action == "registrar_venda_orcamento"),
+                    )
+                if action == "editar_orcamento" and hasattr(self._app, "show_toast"):
+                    self._app.show_toast(
+                        f"Orçamento Nº {numero} carregado no Balcão para edição."
+                    )
+            return
+
         if action == "gerar_nota":
-            emitir_nota_fiscal(codigo)
-            self.refresh_vendas()
-            if hasattr(self._app, "show_toast"):
-                self._app.show_toast(f"Nota fiscal da venda Nº {numero} gerada com sucesso!")
+            from components.notas_cupom import build_nota_from_venda, print_nota_html, show_nota_preview_modal
+            tipo_nota, dados_nota = build_nota_from_venda(venda)
+            is_orc = is_orcamento_record(venda)
+
+            def _after_print():
+                print_nota_html(tipo_nota, dados_nota, open_browser=True)
+                if not is_orc and codigo:
+                    emitir_nota_fiscal(codigo)
+                    self.refresh_vendas()
+
+            show_nota_preview_modal(
+                self,
+                tipo_nota,
+                dados_nota,
+                app=self._app,
+                on_print_fn=_after_print,
+            )
 
         elif action == "relatorio":
             if hasattr(self._app, "show_toast"):
@@ -2566,81 +2610,59 @@ class UltimasVendasPage(ctk.CTkFrame):
         )
 
     def _show_detalhes_modal(self, venda: dict):
-        dialog = ctk.CTkToplevel(self)
-        dialog.title(f"Detalhes — Venda #{venda.get('numero')}")
-        dialog.geometry("480x420")
-        dialog.resizable(False, False)
-        dialog.configure(fg_color="#FFFFFF")
-        dialog.transient(self)
-        dialog.grab_set()
-
-        dialog.update_idletasks()
-        rx = self.winfo_rootx() + (self.winfo_width() // 2) - 240
-        ry = self.winfo_rooty() + (self.winfo_height() // 2) - 210
-        dialog.geometry(f"+{max(0, rx)}+{max(0, ry)}")
-
-        container = tk.Frame(dialog, bg="#FFFFFF", padx=28, pady=22)
-        container.pack(fill="both", expand=True)
-
-        tk.Label(
-            container,
-            text=f"Venda #{venda.get('numero')} · Código {venda.get('codigo')}",
-            font=_get_font(14, "bold"), fg="#1A202C", bg="#FFFFFF",
-        ).pack(anchor="w")
-
-        tk.Label(
-            container,
-            text=f"{venda.get('data_hora')} · Cliente: {venda.get('cliente')}",
-            font=_get_font(11), fg="#718096", bg="#FFFFFF",
-        ).pack(anchor="w", pady=(2, 16))
-
-        tk.Frame(container, bg=_C["bar_divider"], height=1).pack(fill="x", pady=(0, 10))
-
-        tk.Label(container, text="Itens da Venda:", font=_get_font(11, "bold"),
-                 fg="#2D3748", bg="#FFFFFF").pack(anchor="w", pady=(0, 6))
-
-        items_frame = tk.Frame(container, bg="#F8FAFC", bd=1, relief="solid")
-        items_frame.pack(fill="both", expand=True, pady=(0, 14))
-
-        itens = venda.get("itens", [])
-        if not itens:
-            tk.Label(items_frame, text="Nenhum item discriminado.",
-                     bg="#F8FAFC", fg=_C["empty_fg"], font=_get_font(11)).pack(pady=10)
-        else:
-            for it in itens:
-                r = tk.Frame(items_frame, bg="#F8FAFC")
-                r.pack(fill="x", padx=12, pady=5)
-                qtd = it.get("quantidade", 1.0)
-                tot = it.get("total", it.get("preco", 0.0) * qtd)
-                tot_str = "R$ " + f"{tot:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-                tk.Label(r, text=f"{qtd}x  {it.get('nome', 'Item')}",
-                         font=_get_font(11), fg="#2D3748", bg="#F8FAFC").pack(side="left")
-                tk.Label(r, text=tot_str,
-                         font=_get_font(11, "bold"), fg="#1A202C", bg="#F8FAFC").pack(side="right")
-
-        val = venda.get("valor", 0.0)
-        val_str = "R$ " + f"{val:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-        tot_frame = tk.Frame(container, bg="#FFFFFF")
-        tot_frame.pack(fill="x", pady=(0, 16))
-        tk.Label(tot_frame, text="Total Líquido:", font=_get_font(12, "bold"),
-                 fg="#2D3748", bg="#FFFFFF").pack(side="left")
-        tk.Label(tot_frame, text=val_str, font=_get_font(14, "bold"),
-                 fg=_C["blue"], bg="#FFFFFF").pack(side="right")
-
-        ctk.CTkButton(
-            container, text="FECHAR",
-            font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
-            fg_color=_C["blue"], text_color="#FFFFFF",
-            hover_color=_C["blue_hover"], height=36, corner_radius=4,
-            command=dialog.destroy,
-        ).pack(fill="x")
+        self.close_active_dialog()
+        from components.pedido_detalhes_modal import build_pedido_from_venda, show_pedido_detalhes_modal
+        pedido, cliente_nome = build_pedido_from_venda(venda)
+        return show_pedido_detalhes_modal(
+            overlay_host=self,
+            pedido=pedido,
+            cliente_nome=cliente_nome,
+            app=self._app,
+            on_close_fn=self.close_active_dialog,
+        )
 
     def _reimprimir_comprovante(self, venda: dict):
-        if hasattr(self._app, "show_toast"):
-            self._app.show_toast("Comprovante enviado para impressão!")
+        from components.notas_cupom import build_nota_from_venda, show_nota_preview_modal
+        tipo_nota, dados_nota = build_nota_from_venda(venda)
+        show_nota_preview_modal(self, tipo_nota, dados_nota, app=self._app)
 
     def _cancelar_venda(self, venda: dict):
-        if cancelar_venda(str(venda.get("codigo"))):
+        cod = str(venda.get("codigo") or "")
+        if is_orcamento_record(venda):
+            if cancelar_orcamento(cod):
+                self.refresh_vendas()
+                if hasattr(self._app, "show_toast"):
+                    self._app.show_toast("Orçamento cancelado com sucesso!")
+            return
+        if cancelar_venda(cod):
             self.refresh_vendas()
             if hasattr(self._app, "show_toast"):
                 self._app.show_toast("Venda cancelada com sucesso!")
+
+    def handle_key(self, combo: str, keysym: str, event=None) -> str:
+        from data.atalhos_db import get_shortcut_keys, normalize_key_combo
+        if combo in ("CTRL+F", "F3") or combo == normalize_key_combo(get_shortcut_keys("uv_buscar")):
+            if hasattr(self, "_entry_search") and self._entry_search.winfo_exists():
+                self._entry_search.focus_set()
+                self._entry_search.select_range(0, "end")
+            return "break"
+        if combo == "F5" or combo == normalize_key_combo(get_shortcut_keys("uv_filtros")):
+            self._on_filtros()
+            return "break"
+        if combo == "F9" or combo == normalize_key_combo(get_shortcut_keys("uv_zerar")):
+            self._on_zerar_numeracao()
+            return "break"
+        if keysym in ("Left", "Prior") or combo in ("◀", normalize_key_combo(get_shortcut_keys("uv_pag_ant"))):
+            if self._page_idx > 0:
+                self._page_idx -= 1
+                self._draw_table()
+                self._draw_pagination()
+            return "break"
+        if keysym in ("Right", "Next") or combo in ("▶", normalize_key_combo(get_shortcut_keys("uv_pag_prox"))):
+            total_pages = max(1, (len(self._filtered_vendas) + self._per_page - 1) // self._per_page)
+            if self._page_idx < total_pages - 1:
+                self._page_idx += 1
+                self._draw_table()
+                self._draw_pagination()
+            return "break"
+        return ""

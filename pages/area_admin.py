@@ -21,6 +21,23 @@ import customtkinter as ctk
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
 
 from config import COLORS
+from components.ui_primitives import (
+    _CrispText,
+    _FloatingCard,
+    _get_floating_9slice_master,
+    _get_font,
+    _get_pil_font,
+    _hex_to_rgba,
+    _make_box_img,
+    _make_box_pil,
+    _make_pill_img,
+    _make_text_img,
+    _set_win32_owner,
+    freeze_redraw,
+    thaw_redraw,
+    _wrap_pil_lines,
+)
+from components.page_header import HEADER_STYLE, get_header_font, make_chevron_icon
 from data.produtos_db import (
     get_all_produtos,
     get_categorias,
@@ -30,7 +47,7 @@ from data.produtos_db import (
     delete_categoria,
 )
 from data.cupons_db import get_all_cupons, save_cupom, delete_cupom
-from data.clientes_db import get_all_clientes
+from data.clientes_db import get_all_clientes, get_cliente_categorias, delete_cliente
 
 
 _C = {
@@ -52,48 +69,19 @@ _C = {
     "success_bg":    "#DCFCE7",
 }
 
-_RESOLVED_FONTS = None
 
-
-def _get_font(size, weight="normal"):
-    """Retorna a fonte unificada Segoe UI Variable em pixels para máxima nitidez."""
-    global _RESOLVED_FONTS
-    pt = float(size) if isinstance(size, (int, float)) and size > 0 else 10.5
-    px = -int(round(pt * 96 / 72)) if isinstance(size, (int, float)) and size > 0 else int(size)
-    if _RESOLVED_FONTS is None:
-        try:
-            fams = set(tkfont.families())
-        except Exception:
-            fams = set()
-        _RESOLVED_FONTS = {
-            "text": "Segoe UI Variable Text" if "Segoe UI Variable Text" in fams else ("Segoe UI" if "Segoe UI" in fams else "Arial"),
-            "text_sb": "Segoe UI Variable Text Semibold" if "Segoe UI Variable Text Semibold" in fams else ("Segoe UI Semibold" if "Segoe UI Semibold" in fams else "Segoe UI"),
-            "disp": "Segoe UI Variable Display" if "Segoe UI Variable Display" in fams else ("Segoe UI Variable Text" if "Segoe UI Variable Text" in fams else "Segoe UI"),
-            "disp_sb": "Segoe UI Variable Display Semib" if "Segoe UI Variable Display Semib" in fams else ("Segoe UI Semibold" if "Segoe UI Semibold" in fams else "Segoe UI"),
-        }
-    is_disp = pt >= 14.0
-    if weight == "semibold":
-        return (_RESOLVED_FONTS["disp_sb"] if is_disp else _RESOLVED_FONTS["text_sb"], px)
-    if weight == "bold":
-        return (_RESOLVED_FONTS["disp"] if is_disp else _RESOLVED_FONTS["text"], px, "bold")
-    return (_RESOLVED_FONTS["disp"] if is_disp else _RESOLVED_FONTS["text"], px)
-
-
-def _set_win32_owner(child_window, parent_window):
-    """Define janela pai como proprietária Win32 do modal overrideredirect."""
+def _bring_window_front(window):
+    """Traz a janela principal do PDV para frente no Windows sem usar -topmost."""
     try:
-        if sys.platform != "win32":
-            return
-        u32 = ctypes.windll.user32
-        hwnd = parent_window.winfo_id()
-        p_hwnd = u32.GetAncestor(hwnd, 2) or hwnd
-        c_hwnd = child_window.winfo_id()
-        if not p_hwnd or not c_hwnd:
-            return
-        set_long = getattr(u32, "SetWindowLongPtrW", u32.SetWindowLongW)
-        set_long.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
-        set_long.restype = ctypes.c_ssize_t
-        set_long(c_hwnd, -8, p_hwnd)
+        window.lift()
+        window.focus_force()
+        if sys.platform == "win32":
+            u32 = ctypes.windll.user32
+            hwnd = window.winfo_id()
+            root_hwnd = u32.GetAncestor(hwnd, 2) or hwnd
+            if root_hwnd:
+                u32.BringWindowToTop(root_hwnd)
+                u32.SetForegroundWindow(root_hwnd)
     except Exception:
         pass
 
@@ -114,6 +102,44 @@ def _make_chevron_icon(size=(9, 14), color=(25, 118, 210, 255), master=None):
         joint="curve",
     )
     return ImageTk.PhotoImage(im.resize(size, Image.Resampling.LANCZOS), master=master)
+
+
+def _make_close_icon(size=(12, 12), color=(100, 116, 139, 255), master=None):
+    """Ícone fechar (X) vetorial 8x com pontas arredondadas e anti-aliasing LANCZOS."""
+    scale = 8
+    w, h = size[0] * scale, size[1] * scale
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    lw = max(2, int(round(1.65 * scale)))
+    r = lw / 2.0
+    pad = int(round(1.8 * scale))
+    x0, y0, x1, y1 = pad, pad, w - 1 - pad, h - 1 - pad
+    d.line([(x0, y0), (x1, y1)], fill=color, width=lw)
+    d.line([(x1, y0), (x0, y1)], fill=color, width=lw)
+    for cx, cy in ((x0, y0), (x1, y1), (x1, y0), (x0, y1)):
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=color)
+    return ImageTk.PhotoImage(im.resize(size, Image.Resampling.LANCZOS), master=master)
+
+
+def _make_close_btn(parent, command, bg_hex="#FFFFFF", size=30):
+    """Botão vetorial de fechar modal (30x30) com fundo hover arredondado e X nítido."""
+    cv = tk.Canvas(parent, width=size, height=size, bg=bg_hex, bd=0, highlightthickness=0, cursor="hand2")
+    ico_n = _make_close_icon((12, 12), color=(100, 116, 139, 255), master=cv)
+    ico_h = _make_close_icon((12, 12), color=_hex_to_rgba(_C["primary"]), master=cv)
+    hov_bg = _make_box_img(size, size, 8, _hex_to_rgba("#F1F5F9"), master=cv)
+    cv._refs = (ico_n, ico_h, hov_bg)
+
+    def _draw(hovered: bool):
+        cv.delete("all")
+        if hovered:
+            cv.create_image(0, 0, image=hov_bg, anchor="nw")
+        cv.create_image(size // 2, size // 2, image=ico_h if hovered else ico_n, anchor="center")
+
+    _draw(False)
+    cv.bind("<Enter>", lambda _: _draw(True))
+    cv.bind("<Leave>", lambda _: _draw(False))
+    cv.bind("<Button-1>", lambda _: command())
+    return cv
 
 
 def _make_caret_icon(direction="up", size=(12, 8), color=(71, 85, 105, 255), master=None):
@@ -179,167 +205,6 @@ def _make_search_icon(size=(15, 15), color=(100, 116, 139, 255), master=None):
     return ImageTk.PhotoImage(im.resize(size, Image.Resampling.LANCZOS), master=master)
 
 
-_TTF_CACHE = {}
-_TEXT_IMG_CACHE = {}
-
-
-def _get_pil_font(font_tuple) -> ImageFont.FreeTypeFont:
-    """Resolve tupla de fonte para SegUIVar.ttf / Segoe UI em 1x (zero ClearType RGB fringe)."""
-    fam = str(font_tuple[0]) if font_tuple else "Segoe UI Variable Text"
-    raw_sz = int(font_tuple[1]) if len(font_tuple) > 1 else -14
-    px = abs(raw_sz) if raw_sz < 0 else int(round(raw_sz * 96 / 72))
-    weight = str(font_tuple[2]).lower() if len(font_tuple) > 2 else "normal"
-    fl = fam.lower()
-    if "semib" in fl:
-        weight = "semibold"
-    elif "medium" in fl:
-        weight = "medium"
-
-    wght_val = {"normal": 400, "medium": 500, "semibold": 600, "bold": 680}.get(weight, 400)
-    opsz_val = round(max(8.0, min(36.0, px * 0.75)), 1)
-    key = (wght_val, px, opsz_val)
-    if key in _TTF_CACHE:
-        return _TTF_CACHE[key]
-
-    loaded = None
-    var_fp = r"C:\Windows\Fonts\SegUIVar.ttf"
-    if os.path.exists(var_fp):
-        try:
-            vf = ImageFont.truetype(var_fp, px)
-            vf.set_variation_by_axes([wght_val, opsz_val])
-            loaded = vf
-        except Exception:
-            loaded = None
-
-    if loaded is None:
-        if weight in ("semibold", "medium"):
-            cands = (r"C:\Windows\Fonts\seguisb.ttf", r"C:\Windows\Fonts\segoeuib.ttf", r"C:\Windows\Fonts\segoeui.ttf")
-        elif weight == "bold":
-            cands = (r"C:\Windows\Fonts\segoeuib.ttf", r"C:\Windows\Fonts\seguisb.ttf", r"C:\Windows\Fonts\segoeui.ttf")
-        else:
-            cands = (r"C:\Windows\Fonts\segoeui.ttf", r"C:\Windows\Fonts\Roboto-Regular.ttf")
-        for fp in cands:
-            if os.path.exists(fp):
-                try:
-                    loaded = ImageFont.truetype(fp, px)
-                    break
-                except Exception:
-                    pass
-    if loaded is None:
-        loaded = ImageFont.load_default()
-    _TTF_CACHE[key] = loaded
-    return loaded
-
-
-def _wrap_pil_lines(text: str, pil_font: ImageFont.FreeTypeFont, max_w: int) -> list[str]:
-    lines = []
-    d = ImageDraw.Draw(Image.new("RGBA", (4, 4)))
-    for para in str(text).splitlines() or [""]:
-        if max_w <= 0:
-            lines.append(para)
-            continue
-        words = para.split(" ")
-        cur = ""
-        for w in words:
-            cand = f"{cur} {w}".strip() if cur else w
-            if d.textlength(cand, font=pil_font) <= max_w or not cur:
-                cur = cand
-            else:
-                lines.append(cur)
-                cur = w
-        if cur or not words:
-            lines.append(cur)
-    return lines or [""]
-
-
-def _make_text_img(
-    text: str,
-    font_tuple,
-    fg_hex: str,
-    bg_hex: str | None = None,
-    wraplength: int = 0,
-    master=None,
-) -> ImageTk.PhotoImage:
-    """Renderiza texto FreeType antialiased sem ClearType RGB fringe e com baseline consistente."""
-    root_id = id(master.winfo_toplevel()) if master is not None else 0
-    key = (root_id, str(text), font_tuple, fg_hex, bg_hex, int(wraplength or 0))
-    cached = _TEXT_IMG_CACHE.get(key)
-    if cached is not None:
-        return cached
-    if len(_TEXT_IMG_CACHE) > 700:
-        _TEXT_IMG_CACHE.clear()
-
-    pil_font = _get_pil_font(font_tuple)
-    lines = _wrap_pil_lines(str(text), pil_font, int(wraplength or 0))
-    ascent, descent = pil_font.getmetrics()
-    line_h = max(12, ascent + descent + 1)
-
-    d_m = ImageDraw.Draw(Image.new("RGBA", (4, 4)))
-    max_w = 1
-    min_top = 0
-    for ln in lines:
-        bb = d_m.textbbox((0, 0), ln or " ", font=pil_font, anchor="la")
-        max_w = max(max_w, bb[2] + 1)
-        if bb[1] < min_top:
-            min_top = bb[1]
-
-    pad_t = max(0, -min_top)
-    img_w = max(2, int(max_w) + 1)
-    img_h = max(line_h, len(lines) * line_h + pad_t)
-    bg_rgba = _hex_to_rgba(bg_hex) if bg_hex else (0, 0, 0, 0)
-    fg_rgba = _hex_to_rgba(fg_hex)
-
-    im = Image.new("RGBA", (img_w, img_h), bg_rgba)
-    d = ImageDraw.Draw(im)
-    for i, ln in enumerate(lines):
-        d.text((0, pad_t + i * line_h), ln, font=pil_font, fill=fg_rgba, anchor="la")
-
-    photo = ImageTk.PhotoImage(im, master=master)
-    _TEXT_IMG_CACHE[key] = photo
-    return photo
-
-
-class _CrispText(tk.Label):
-    """tk.Label com texto FreeType Segoe UI Variable (zero ClearType RGB fringe)."""
-
-    def __init__(
-        self,
-        parent,
-        text: str = "",
-        font=None,
-        fg: str = "#1E293B",
-        bg: str = "#FFFFFF",
-        wraplength: int = 0,
-        **kw,
-    ):
-        self._t_text = str(text)
-        self._t_font = font or _get_font(10.5)
-        self._t_fg = fg
-        self._t_bg = bg
-        self._t_wrap = int(wraplength or 0)
-        self._t_img = _make_text_img(self._t_text, self._t_font, self._t_fg, self._t_bg, self._t_wrap, master=parent)
-        super().__init__(parent, text=self._t_text, image=self._t_img, bg=self._t_bg, bd=0, highlightthickness=0, **kw)
-
-    def set_style(self, text: str | None = None, fg: str | None = None, bg: str | None = None, wraplength: int | None = None):
-        changed = False
-        if text is not None and str(text) != self._t_text:
-            self._t_text = str(text)
-            changed = True
-        if fg is not None and fg != self._t_fg:
-            self._t_fg = fg
-            changed = True
-        if bg is not None and bg != self._t_bg:
-            self._t_bg = bg
-            changed = True
-        if wraplength is not None and int(wraplength) != self._t_wrap:
-            self._t_wrap = int(wraplength)
-            changed = True
-        if not changed:
-            return
-        self._t_img = _make_text_img(self._t_text, self._t_font, self._t_fg, self._t_bg, self._t_wrap, master=self)
-        super().configure(text=self._t_text, image=self._t_img, bg=self._t_bg)
-
-
 def _make_pencil_icon(size=(16, 16), color=(25, 118, 210, 255), master=None, return_pil=False):
     """Lápis vetorial estilo outline (Lucide) desenhado em 4x e reduzido com BOX para máxima nitidez."""
     scale = 4
@@ -365,7 +230,27 @@ def _make_pencil_icon(size=(16, 16), color=(25, 118, 210, 255), master=None, ret
     return out if return_pil else ImageTk.PhotoImage(out, master=master)
 
 
-def _make_trash_icon(size=(14, 14), color=(220, 38, 38, 255), master=None):
+def _make_history_icon(size=(15, 15), color=(15, 26, 46, 255), master=None, return_pil=False):
+    """Ícone relógio/histórico vetorial 8x LANCZOS para o botão Histórico."""
+    scale = 8
+    w, h = size[0] * scale, size[1] * scale
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    lw = max(2, int(round(1.35 * scale)))
+    # Arco circular aberto no topo esquerdo com ponta de seta
+    pad = int(round(1.8 * scale))
+    d.arc([pad, pad, w - pad, h - pad], start=210, end=155, fill=color, width=lw)
+    # Seta no início do arco (anti-horário)
+    ax, ay = w * 0.20, h * 0.30
+    d.line([(ax, ay - h * 0.14), (ax, ay), (ax + w * 0.14, ay)], fill=color, width=lw, joint="curve")
+    # Ponteiros do relógio no centro
+    cx, cy = w * 0.52, h * 0.52
+    d.line([(cx, cy - h * 0.22), (cx, cy), (cx + w * 0.16, cy + h * 0.10)], fill=color, width=lw, joint="curve")
+    out = im.resize(size, Image.Resampling.LANCZOS)
+    return out if return_pil else ImageTk.PhotoImage(out, master=master)
+
+
+def _make_trash_icon(size=(14, 14), color=(220, 38, 38, 255), master=None, return_pil: bool = False):
     scale = 8
     w, h = size[0] * scale, size[1] * scale
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -376,47 +261,8 @@ def _make_trash_icon(size=(14, 14), color=(220, 38, 38, 255), master=None):
     d.rounded_rectangle([int(w * 0.26), int(h * 0.26), int(w * 0.74), int(h * 0.84)], radius=int(1.5 * scale), outline=color, width=lw)
     d.line([(int(w * 0.42), int(h * 0.42)), (int(w * 0.42), int(h * 0.70))], fill=color, width=lw)
     d.line([(int(w * 0.58), int(h * 0.42)), (int(w * 0.58), int(h * 0.70))], fill=color, width=lw)
-    return ImageTk.PhotoImage(im.resize(size, Image.Resampling.LANCZOS), master=master)
-
-
-def _make_box_pil(
-    w: int,
-    h: int,
-    radius: int,
-    fill_rgba: tuple[int, int, int, int],
-    border_rgba: tuple[int, int, int, int] | None = None,
-    border_px: float = 1.25,
-) -> Image.Image:
-    """Gera retângulo arredondado 4x concêntrico com downscale BOX (bordas sólidas nítidas e cantos lisos)."""
-    scale = 4
-    iw, ih = max(4, int(w)), max(4, int(h))
-    W, H = iw * scale, ih * scale
-    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    rad = max(1, int(round(radius * scale)))
-    if border_rgba:
-        bw = max(1, int(round(border_px * scale)))
-        d.rounded_rectangle([0, 0, W - 1, H - 1], radius=rad, fill=border_rgba)
-        d.rounded_rectangle([bw, bw, W - 1 - bw, H - 1 - bw], radius=max(1, rad - bw), fill=fill_rgba)
-    else:
-        d.rounded_rectangle([0, 0, W - 1, H - 1], radius=rad, fill=fill_rgba)
-    return im.resize((iw, ih), Image.Resampling.BOX)
-
-
-def _make_box_img(
-    w: int,
-    h: int,
-    radius: int,
-    fill_rgba: tuple[int, int, int, int],
-    border_rgba: tuple[int, int, int, int] | None = None,
-    border_px: float = 1.25,
-    master=None,
-):
-    return ImageTk.PhotoImage(_make_box_pil(w, h, radius, fill_rgba, border_rgba, border_px), master=master)
-
-
-def _make_pill_img(w: int, h: int, radius: int, rgba: tuple[int, int, int, int], master=None):
-    return _make_box_img(w, h, radius, rgba, master=master)
+    out = im.resize(size, Image.Resampling.LANCZOS)
+    return out if return_pil else ImageTk.PhotoImage(out, master=master)
 
 
 class _PillButton(tk.Canvas):
@@ -438,6 +284,7 @@ class _PillButton(tk.Canvas):
         min_width: int = 0,
         icon=None,
         command=None,
+        stretch: bool = False,
     ):
         super().__init__(parent, bg=parent_bg, bd=0, highlightthickness=0, cursor="hand2" if command else "")
         self._text = text
@@ -453,10 +300,20 @@ class _PillButton(tk.Canvas):
         self._min_width = min_width
         self._icon = icon
         self._command = command
+        self._stretch = bool(stretch)
+        self._min_btn_w = 0
         self._hovered = False
-        self._img_cache = {}
+        top_ref = self.winfo_toplevel()
+        sh_cache = getattr(top_ref, "_pill_btn_shared_cache", None)
+        if sh_cache is None:
+            sh_cache = {}
+            top_ref._pill_btn_shared_cache = sh_cache
+        self._img_cache = sh_cache
+        self._cur_btn_img = None
         self._recompute_and_draw()
 
+        if self._stretch:
+            self.bind("<Configure>", self._on_stretch_cfg)
         if command:
             self.bind("<Enter>", self._on_enter)
             self.bind("<Leave>", self._on_leave)
@@ -496,243 +353,110 @@ class _PillButton(tk.Canvas):
     def _measure_text_px(self) -> int:
         if not self._text:
             return 0
-        f = _get_pil_font(self._font)
-        d = ImageDraw.Draw(Image.new("RGBA", (4, 4)))
-        tb = d.textbbox((0, 0), self._text, font=f)
-        return max(0, tb[2] - tb[0])
+        try:
+            return int(tkfont.Font(font=self._font, root=self).measure(self._text))
+        except Exception:
+            f = _get_pil_font(self._font)
+            d = ImageDraw.Draw(Image.new("RGBA", (4, 4)))
+            tb = d.textbbox((0, 0), self._text, font=f)
+            return max(0, tb[2] - tb[0])
 
     def _icon_w(self) -> int:
         if self._icon is None:
             return 0
         return self._icon.width if isinstance(self._icon, Image.Image) else self._icon.width()
 
+    def _on_stretch_cfg(self, event):
+        nw = int(getattr(event, "width", 0) or 0)
+        if nw >= 24:
+            target = max(self._min_btn_w, nw)
+            if target != self._btn_w:
+                self._btn_w = target
+                self._draw()
+
     def _recompute_and_draw(self):
         tw = self._measure_text_px()
         iw = self._icon_w()
         ico_total = (iw + (8 if self._text else 0)) if iw else 0
-        self._btn_w = max(self._min_width, tw + ico_total + 2 * self._padx, self._h)
+        self._min_btn_w = max(self._min_width, tw + ico_total + 2 * self._padx, self._h)
+        if self._stretch:
+            cw = int(self.winfo_width() or 0)
+            self._btn_w = max(self._min_btn_w, cw) if cw >= 24 else self._min_btn_w
+        else:
+            self._btn_w = self._min_btn_w
         self.configure(width=self._btn_w, height=self._h)
         self._draw()
 
     def _draw(self):
         self.delete("all")
         fill_hex = self._hover_hex if (self._hovered and self._command) else self._bg_hex
-        key = (self._btn_w, self._h, self._radius, fill_hex, self._border_hex, self._text, self._fg)
-        img = self._img_cache.get(key)
-        if img is None:
-            comp = _make_box_pil(
+        has_pil_ico = isinstance(self._icon, Image.Image)
+        if self._stretch and not has_pil_ico:
+            from components.ui_primitives import draw_h3slice_box
+            top_ref = self.winfo_toplevel()
+            shared_c = getattr(top_ref, "_pill_h3_cache", None)
+            if shared_c is None:
+                shared_c = {}
+                top_ref._pill_h3_cache = shared_c
+            draw_h3slice_box(
+                self,
                 self._btn_w,
                 self._h,
                 self._radius,
                 _hex_to_rgba(fill_hex),
                 _hex_to_rgba(self._border_hex) if self._border_hex else None,
-                border_px=1.25,
+                1.0,
+                shared_c,
             )
-            draw = ImageDraw.Draw(comp)
-            pil_font = _get_pil_font(self._font)
-            tw = self._measure_text_px()
-            fg_rgba = _hex_to_rgba(self._fg)
-            cy = self._h / 2.0
+            img = None
+        else:
+            key = (id(self.winfo_toplevel()), self._btn_w, self._h, self._radius, fill_hex, self._border_hex, id(self._icon) if has_pil_ico else 0)
+            img = self._img_cache.get(key)
+            if img is None:
+                if len(self._img_cache) > 128:
+                    self._img_cache.clear()
+                comp = _make_box_pil(
+                    self._btn_w,
+                    self._h,
+                    self._radius,
+                    _hex_to_rgba(fill_hex),
+                    _hex_to_rgba(self._border_hex) if self._border_hex else None,
+                    border_px=1.0,
+                )
+                if has_pil_ico:
+                    iw = self._icon.width
+                    if self._text:
+                        tw = self._measure_text_px()
+                        x0 = int(round((self._btn_w - (iw + 8 + tw)) / 2.0))
+                    else:
+                        x0 = (self._btn_w - iw) // 2
+                    comp.alpha_composite(self._icon, (x0, (self._h - self._icon.height) // 2))
+                img = ImageTk.PhotoImage(comp, master=self.winfo_toplevel())
+                self._img_cache[key] = img
 
-            if isinstance(self._icon, Image.Image) and self._text:
-                iw = self._icon.width
-                total = iw + 8 + tw
-                x0 = int(round((self._btn_w - total) / 2.0))
-                comp.alpha_composite(self._icon, (x0, (self._h - self._icon.height) // 2))
-                draw.text((x0 + iw + 8, cy), self._text, font=pil_font, fill=fg_rgba, anchor="lm")
-            elif isinstance(self._icon, Image.Image):
-                comp.alpha_composite(self._icon, ((self._btn_w - self._icon.width) // 2, (self._h - self._icon.height) // 2))
-            elif self._text and self._icon is None:
-                draw.text((self._btn_w / 2.0, cy), self._text, font=pil_font, fill=fg_rgba, anchor="mm")
-
-            img = ImageTk.PhotoImage(comp, master=self)
-            self._img_cache[key] = img
-
-        self.create_image(0, 0, image=img, anchor="nw")
-        if self._icon is not None and not isinstance(self._icon, Image.Image):
-            cy = self._h / 2.0
+            self._cur_btn_img = img
+            self.create_image(0, 0, image=img, anchor="nw")
+        cy = self._h / 2.0
+        # Ajuste óptico: na Segoe UI o internal leading do ascent desloca o centro real ~1.5px para cima
+        cy_txt = round(cy - 1.5, 1)
+        if self._icon is not None and not has_pil_ico:
             if self._text:
                 tw = self._measure_text_px()
                 iw = self._icon.width()
-                total = iw + 8 + tw
-                x0 = (self._btn_w - total) / 2.0
+                x0 = (self._btn_w - (iw + 8 + tw)) / 2.0
                 self.create_image(x0 + iw / 2.0, cy, image=self._icon, anchor="center")
-                self.create_text(x0 + iw + 8, cy, text=self._text, font=self._font, fill=self._fg, anchor="w")
+                self.create_text(x0 + iw + 8, cy_txt, text=self._text, font=self._font, fill=self._fg, anchor="w")
             else:
                 self.create_image(self._btn_w / 2.0, cy, image=self._icon, anchor="center")
-
-
-_9SLICE_CACHE = {}
-
-
-def _get_floating_9slice_master(
-    pad_x: int = 16,
-    pad_top: int = 14,
-    pad_bot: int = 18,
-    radius: int = 14,
-    alpha: int = 24,
-    screen_bg: str = "#F3F5F9",
-):
-    """Gera textura modelo 96x96 com sombra 360° e recorta cantos/tiras reutilizáveis em <2ms (0 blur no resize)."""
-    key = (pad_x, pad_top, pad_bot, radius, alpha, screen_bg)
-    if key in _9SLICE_CACHE:
-        return _9SLICE_CACHE[key]
-
-    c_l = pad_x + radius
-    c_r = pad_x + radius
-    c_t = pad_top + radius
-    c_b = pad_bot + radius
-    mw = c_l + c_r + 24
-    mh = c_t + c_b + 24
-    card_w = mw - 2 * pad_x
-    card_h = mh - pad_top - pad_bot
-
-    scale = 2
-    sw, sh = mw * scale, mh * scale
-    spx, spt = pad_x * scale, pad_top * scale
-    scw, sch = card_w * scale, card_h * scale
-    srad = radius * scale
-
-    im = Image.new("RGBA", (sw, sh), _hex_to_rgba(screen_bg))
-    shadow = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).rounded_rectangle(
-        [spx, spt + 2 * scale, spx + scw, spt + 2 * scale + sch],
-        radius=srad,
-        fill=(15, 23, 42, alpha),
-    )
-    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=4.5 * scale))
-    im.alpha_composite(shadow)
-
-    d_card = ImageDraw.Draw(im)
-    d_card.rounded_rectangle([spx, spt, spx + scw, spt + sch], radius=srad, fill=(226, 232, 240, 255))
-    d_card.rounded_rectangle(
-        [spx + scale, spt + scale, spx + scw - scale, spt + sch - scale],
-        radius=max(2, srad - scale),
-        fill=(255, 255, 255, 255),
-    )
-    master_pil = im.resize((mw, mh), Image.Resampling.BOX)
-
-    mx = c_l + 12
-    my = c_t + 12
-    slices = {
-        "c_l": c_l,
-        "c_r": c_r,
-        "c_t": c_t,
-        "c_b": c_b,
-        "tl": master_pil.crop((0, 0, c_l, c_t)),
-        "tr": master_pil.crop((mw - c_r, 0, mw, c_t)),
-        "bl": master_pil.crop((0, mh - c_b, c_l, mh)),
-        "br": master_pil.crop((mw - c_r, mh - c_b, mw, mh)),
-        "top_1px": master_pil.crop((mx, 0, mx + 1, c_t)),
-        "bot_1px": master_pil.crop((mx, mh - c_b, mx + 1, mh)),
-        "left_1px": master_pil.crop((0, my, c_l, my + 1)),
-        "right_1px": master_pil.crop((mw - c_r, my, mw, my + 1)),
-    }
-    _9SLICE_CACHE[key] = slices
-    return slices
-
-
-class _FloatingCard(tk.Canvas):
-    """Card branco flutuante com sombra suave 9-slice (<0.5ms por resize, sem travamento)."""
-
-    def __init__(
-        self,
-        parent,
-        width: int | None = None,
-        pad_x: int = 16,
-        pad_top: int = 14,
-        pad_bot: int = 18,
-        radius: int = 14,
-        alpha: int = 24,
-        screen_bg: str = "#F3F5F9",
-    ):
-        kw = {"width": width} if width is not None else {}
-        super().__init__(parent, bg=screen_bg, bd=0, highlightthickness=0, **kw)
-        self._pad_x = pad_x
-        self._pad_top = pad_top
-        self._pad_bot = pad_bot
-        self._radius = radius
-        self._alpha = alpha
-        self._screen_bg = screen_bg
-        self._last_size = (0, 0)
-        self._slices = _get_floating_9slice_master(pad_x, pad_top, pad_bot, radius, alpha, screen_bg)
-        self._corner_imgs = {
-            k: ImageTk.PhotoImage(self._slices[k], master=self)
-            for k in ("tl", "tr", "bl", "br")
-        }
-        self._edge_imgs = {}
-        self._edge_cache_h = {}
-        self._edge_cache_w = {}
-
-        self._id_center = self.create_rectangle(0, 0, 1, 1, fill="#FFFFFF", outline="")
-        self._id_top = self.create_image(0, 0, anchor="nw")
-        self._id_bot = self.create_image(0, 0, anchor="nw")
-        self._id_left = self.create_image(0, 0, anchor="nw")
-        self._id_right = self.create_image(0, 0, anchor="nw")
-        self._id_tl = self.create_image(0, 0, image=self._corner_imgs["tl"], anchor="nw")
-        self._id_tr = self.create_image(0, 0, image=self._corner_imgs["tr"], anchor="nw")
-        self._id_bl = self.create_image(0, 0, image=self._corner_imgs["bl"], anchor="nw")
-        self._id_br = self.create_image(0, 0, image=self._corner_imgs["br"], anchor="nw")
-
-        self.body = tk.Frame(self, bg="#FFFFFF", bd=0, highlightthickness=0)
-        self._body_inset = max(6, int(round(radius * 0.35)) + 1)
-        self._win_id = self.create_window(
-            (pad_x + self._body_inset, pad_top + self._body_inset),
-            window=self.body,
-            anchor="nw",
-        )
-        self.bind("<Configure>", self._on_configure)
-
-    def _on_configure(self, event):
-        w, h = event.width, event.height
-        if w < 48 or h < 48 or (w, h) == self._last_size:
-            return
-        self._last_size = (w, h)
-        s = self._slices
-        c_l, c_r, c_t, c_b = s["c_l"], s["c_r"], s["c_t"], s["c_b"]
-        mid_w = max(1, w - c_l - c_r)
-        mid_h = max(1, h - c_t - c_b)
-
-        ins = self._body_inset
-        cw = max(16, w - 2 * self._pad_x - 2 * ins)
-        ch = max(16, h - self._pad_top - self._pad_bot - 2 * ins)
-        self.coords(self._win_id, self._pad_x + ins, self._pad_top + ins)
-        self.itemconfig(self._win_id, width=cw, height=ch)
-
-        # Centro sólido branco e 4 cantos fixos
-        self.coords(self._id_center, c_l, c_t, w - c_r, h - c_b)
-        self.coords(self._id_tl, 0, 0)
-        self.coords(self._id_tr, w - c_r, 0)
-        self.coords(self._id_bl, 0, h - c_b)
-        self.coords(self._id_br, w - c_r, h - c_b)
-
-        # Faixas horizontais (esticadas sem blur em <0.1ms)
-        if mid_w not in self._edge_cache_w:
-            if len(self._edge_cache_w) > 32:
-                self._edge_cache_w.clear()
-            self._edge_cache_w[mid_w] = (
-                ImageTk.PhotoImage(s["top_1px"].resize((mid_w, c_t), Image.Resampling.NEAREST), master=self),
-                ImageTk.PhotoImage(s["bot_1px"].resize((mid_w, c_b), Image.Resampling.NEAREST), master=self),
-            )
-        top_img, bot_img = self._edge_cache_w[mid_w]
-        self.coords(self._id_top, c_l, 0)
-        self.itemconfig(self._id_top, image=top_img)
-        self.coords(self._id_bot, c_l, h - c_b)
-        self.itemconfig(self._id_bot, image=bot_img)
-
-        # Faixas verticais (esticadas sem blur em <0.1ms)
-        if mid_h not in self._edge_cache_h:
-            if len(self._edge_cache_h) > 32:
-                self._edge_cache_h.clear()
-            self._edge_cache_h[mid_h] = (
-                ImageTk.PhotoImage(s["left_1px"].resize((c_l, mid_h), Image.Resampling.NEAREST), master=self),
-                ImageTk.PhotoImage(s["right_1px"].resize((c_r, mid_h), Image.Resampling.NEAREST), master=self),
-            )
-        left_img, right_img = self._edge_cache_h[mid_h]
-        self.coords(self._id_left, 0, c_t)
-        self.itemconfig(self._id_left, image=left_img)
-        self.coords(self._id_right, w - c_r, c_t)
-        self.itemconfig(self._id_right, image=right_img)
+        elif has_pil_ico and self._text:
+            tw = self._measure_text_px()
+            iw = self._icon.width
+            x0 = int(round((self._btn_w - (iw + 8 + tw)) / 2.0))
+            self.create_text(x0 + iw + 8, cy_txt, text=self._text, font=self._font, fill=self._fg, anchor="w")
+        elif self._text:
+            tw = self._measure_text_px()
+            cx_txt = (self._btn_w - 0.5) / 2.0 if (self._btn_w - tw) % 2 == 1 else self._btn_w / 2.0
+            self.create_text(cx_txt, cy_txt, text=self._text, font=self._font, fill=self._fg, anchor="center")
 
 
 class _ThinScrollbar(tk.Canvas):
@@ -819,6 +543,78 @@ def _make_check_icon(size=(13, 13), color=(11, 27, 51, 255), master=None):
     return ImageTk.PhotoImage(im.resize(size, Image.Resampling.LANCZOS), master=master)
 
 
+def _create_layered_popover(
+    owner_win,
+    w: int,
+    h: int,
+    radius: int = 12,
+    border_hex: str = "#CBD5E1",
+    border_px: float = 1.25,
+):
+    """Cria Toplevel arredondado com sombra RGBA transparente real via Win32 (zero quadrado branco)."""
+    from pages.cadastro_produtos import _LayeredPopupShadow, _set_win32_owner
+    w_i, h_i = max(1, int(w)), max(1, int(h))
+    pop = tk.Toplevel(owner_win)
+    pop.withdraw()
+    pop.overrideredirect(True)
+    pop.configure(bg="#FFFFFF")
+    _set_win32_owner(pop, owner_win)
+    sh_mgr = _LayeredPopupShadow(pop, owner_win)
+    pop._layered_shadow = sh_mgr
+    pop._owner_win = owner_win
+    cv_wrap = tk.Canvas(pop, width=w_i, height=h_i, bg="#FFFFFF", bd=0, highlightthickness=0)
+    cv_wrap.pack(fill="both", expand=True)
+    bg_img = _make_box_img(
+        w_i, h_i, radius=radius, fill_rgba=(255, 255, 255, 255),
+        border_rgba=_hex_to_rgba(border_hex), border_px=border_px, master=pop,
+    )
+    pop._bg_img = bg_img
+    pop._last_bg_dim = (w_i, h_i, radius, border_hex)
+    bg_id = cv_wrap.create_image(0, 0, image=bg_img, anchor="nw")
+    return pop, cv_wrap, bg_id, sh_mgr
+
+
+def _place_layered_popover(
+    pop: tk.Toplevel,
+    cv_wrap: tk.Canvas,
+    bg_id: int,
+    sh_mgr,
+    x: int,
+    y: int,
+    w: int,
+    h: int,
+    radius: int = 12,
+    border_hex: str = "#CBD5E1",
+    border_px: float = 1.25,
+):
+    """Atualiza dimensões, fundo arredondado, recorte Win32 e sombra do popover flutuante."""
+    from pages.cadastro_produtos import _clip_popup_rounded, _set_win32_owner
+    w_i, h_i = max(1, int(w)), max(1, int(h))
+    owner_win = getattr(pop, "_owner_win", pop.master)
+    if getattr(pop, "_last_bg_dim", None) != (w_i, h_i, radius, border_hex):
+        bg_img = _make_box_img(
+            w_i, h_i, radius=radius, fill_rgba=(255, 255, 255, 255),
+            border_rgba=_hex_to_rgba(border_hex), border_px=border_px, master=pop,
+        )
+        pop._bg_img = bg_img
+        pop._last_bg_dim = (w_i, h_i, radius, border_hex)
+        cv_wrap.configure(width=w_i, height=h_i)
+        cv_wrap.itemconfigure(bg_id, image=bg_img)
+        cv_wrap.tag_lower(bg_id)
+    pop.geometry(f"{w_i}x{h_i}+{int(x)}+{int(y)}")
+    pop.update_idletasks()
+    if not pop.winfo_ismapped():
+        pop.deiconify()
+        if owner_win is not None:
+            _set_win32_owner(pop, owner_win)
+    _clip_popup_rounded(pop, w_i, h_i, radius=radius)
+    sh_mgr.update(int(x), int(y), w_i, h_i, radius=radius)
+    try:
+        pop.lift(sh_mgr._sh_win if sh_mgr._sh_win is not None else owner_win)
+    except Exception:
+        pass
+
+
 def _make_popover_box_img(
     box_w: int,
     box_h: int,
@@ -875,16 +671,47 @@ def _make_sliders_icon(size=(16, 16), color=(51, 65, 85, 255), master=None):
     return ImageTk.PhotoImage(im.resize(size, Image.Resampling.LANCZOS), master=master)
 
 
-def _make_whatsapp_icon(size=(15, 15), color=(22, 163, 74, 255), master=None):
-    scale = 8
+def _make_whatsapp_icon(size=(18, 18), color=(22, 163, 74, 255), master=None):
+    """Ícone vetorial do WhatsApp (balão com rabicho + fone estilizado) em 10x LANCZOS."""
+    import math
+    scale = 10
     w, h = size[0] * scale, size[1] * scale
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    pad = int(w * 0.08)
-    d.ellipse([pad, pad, w - pad, h - pad], fill=color)
-    lw = max(2, int(1.3 * scale))
-    # Telefone estilizado branco dentro do círculo
-    d.arc([int(w * 0.28), int(h * 0.28), int(w * 0.72), int(h * 0.72)], start=25, end=215, fill=(255, 255, 255, 255), width=lw)
+
+    # Balão circular com rabicho no canto inferior esquerdo
+    cx, cy = w * 0.52, h * 0.47
+    r = w * 0.42
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=color)
+    tail = [
+        (cx - 0.89 * r, cy + 0.44 * r),
+        (w * 0.08, h * 0.91),
+        (cx - 0.40 * r, cy + 0.90 * r),
+    ]
+    d.polygon(tail, fill=color)
+
+    # Fone branco nítido estilo WhatsApp (arco + pontas auricular/microfone voltadas para dentro)
+    lw = max(3, int(round(1.75 * scale)))
+    arc_cx, arc_cy = cx + w * 0.12, cy - h * 0.11
+    arc_r = w * 0.27
+    pts = []
+    for i in range(25):
+        ang = math.radians(182 - (182 - 92) * (i / 24.0))
+        pts.append((arc_cx + arc_r * math.cos(ang), arc_cy + arc_r * math.sin(ang)))
+    d.line(pts, fill=(255, 255, 255, 255), width=lw, joint="curve")
+
+    def _cap(p1, p2, cap_w):
+        d.line([p1, p2], fill=(255, 255, 255, 255), width=cap_w)
+        cr = cap_w / 2.0
+        for px, py in (p1, p2):
+            d.ellipse([px - cr, py - cr, px + cr, py + cr], fill=(255, 255, 255, 255))
+
+    cap_w = max(3, int(round(2.3 * scale)))
+    # Ponta superior (auricular) voltada para dentro-direita
+    _cap(pts[0], (pts[0][0] + w * 0.06, pts[0][1] - h * 0.05), cap_w)
+    # Ponta inferior (microfone) voltada para cima-esquerda
+    _cap(pts[-1], (pts[-1][0] + w * 0.05, pts[-1][1] - h * 0.07), cap_w)
+
     return ImageTk.PhotoImage(im.resize(size, Image.Resampling.LANCZOS), master=master)
 
 
@@ -908,45 +735,68 @@ def _make_avatar_img(initials: str, size: int = 64, bg_rgba=(11, 27, 51, 255), m
     return ImageTk.PhotoImage(im.resize((size, size), Image.Resampling.LANCZOS), master=master)
 
 
-def _hex_to_rgba(hex_c: str, alpha: int = 255) -> tuple[int, int, int, int]:
-    h = hex_c.lstrip("#")
-    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), alpha)
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # Página Principal: Área Administrativa
 # ─────────────────────────────────────────────────────────────────────────────
 
-class AreaAdminPage(ctk.CTkFrame):
+class AreaAdminPage(tk.Frame):
     """Área Administrativa em largura total, acionada pelo seletor acordeão da Sidebar."""
 
     _ID_ALIASES = {
         "admin_produtos":        "produtos",
-        "admin_categorias":      "categorias",
         "admin_cupons":          "cupons",
-        "admin_clientes":        "clientes",
-        "admin_resumo_clientes": "resumo_clientes",
-        "area_admin":            "produtos",
+        "admin_compras":         "compras",
+        "admin_clientes":           "clientes",
+        "admin_resumo_clientes":    "resumo_clientes",
+        "admin_extrato_pagamentos": "extrato_pagamentos",
+        "admin_relatorios":         "relatorios",
+        "admin_financas":           "financas",
+        "admin_usuarios":           "usuarios",
+        "admin_pdvs":               "pdvs",
+        "admin_historico_login":    "historico_login",
+        "area_admin":               "produtos",
     }
 
     _TITLES = {
-        "produtos":        "Cadastro de Produto",
-        "categorias":      "Categoria de Produtos",
-        "cupons":          "Cadastro Cupom de Desconto",
-        "clientes":        "Cadastro de Clientes",
-        "resumo_clientes": "Resumo do Cliente",
+        "produtos":            "Cadastro de Produto",
+        "categorias":          "Categoria de Produtos",
+        "cupons":              "Cupons de Desconto",
+        "acompanhar_cupom":    "Acompanhar Cupom",
+        "compras":             "Compras da Produção",
+        "insumos_cadastrados": "Insumos Cadastrados",
+        "clientes":            "Cadastro de Clientes",
+        "resumo_clientes":     "Resumo do Cliente",
+        "historico_cliente":   "Histórico do Cliente",
+        "extrato_pagamentos":  "Extrato Geral de Pagamentos",
+        "relatorios":          "Relatório da empresa",
+        "financas":            "Finanças da empresa",
+        "usuarios":            "Usuários do Sistema",
+        "pdvs":                "PDVs (Caixas)",
+        "historico_login":     "Histórico de Login",
+        "verificacao_caixa":   "Verificação do Caixa",
     }
 
     _CTA_LABELS = {
-        "produtos":        "+ NOVO PRODUTO",
-        "categorias":      "+ NOVA CATEGORIA",
-        "cupons":          "+ NOVO CUPOM",
-        "clientes":        "+ Novo Cliente",
-        "resumo_clientes": "+ Registrar Pagamento",
+        "produtos":            "+ Novo Produto",
+        "categorias":          "+ NOVA CATEGORIA",
+        "cupons":              "+ Novo Cupom",
+        "compras":             "+ Nova Compra",
+        "insumos_cadastrados": "+ Novo Insumo",
+        "clientes":            "+ Novo Cliente",
+        "resumo_clientes":     "+ Registrar Pagamento",
+        "historico_cliente":   "+ Registrar Pagamento",
+        "extrato_pagamentos":  "Exportar CSV",
+        "relatorios":          "Exportar CSV",
+        "financas":            "+ Lançamento",
+        "usuarios":            "+ Novo Usuário",
+        "pdvs":                "+ Novo PDV",
+        "historico_login":     "Exportar CSV",
     }
 
-    def __init__(self, parent, navigate_callback=None, app=None, **kw):
-        super().__init__(parent, fg_color=COLORS.get("bg_screen", "#F3F5F9"), corner_radius=0, **kw)
+    def __init__(self, parent, navigate_callback=None, app=None, initial_item: str | None = "produtos", **kw):
+        kw.pop("corner_radius", None)
+        kw.pop("fg_color", None)
+        super().__init__(parent, bg=COLORS.get("bg_screen", "#F6F4ED"), bd=0, highlightthickness=0, **kw)
         self._nav = navigate_callback or (lambda _: None)
         self._app = app
         self._return_to = "home"
@@ -965,25 +815,59 @@ class AreaAdminPage(ctk.CTkFrame):
         self._cli_dropdown_panel = None
         self._avatar_cache = {}
         self._hdr_cta_cache = {}
-        self._hdr_hover = None  # "voltar" | "cta" | None
+        self._hdr_hover = None  # "voltar" | "cta" | "extrato" | None
+        self._voltar_dy = 0
+        self._voltar_target_dy = 0
+        self._voltar_anim_job = None
         self._hdr_hits = {}
+        self._historico_cliente_row = None
+        self._historico_cliente_nome = ""
+        self._historico_view = None
+        self._resumo_view = None
+        self._extrato_view = None
+        self._relatorios_view = None
+        self._financas_view = None
+        self._produtos_view = None
+        self._compras_view = None
+        self._insumos_view = None
+        self._cupons_view = None
+        self._acompanhar_cupom_view = None
+        self._acompanhar_cupom_data = None
+        self._usuarios_view = None
+        self._pdvs_view = None
+        self._historico_login_view = None
+        self._verificacao_caixa_view = None
+        self._verificacao_login_event = None
+        self._pending_login_user_filter = None
+        self._hdr_prod_search_cv = None
+        self._hdr_cupom_sel = None
+        self._hdr_rel_seg = None
+        self._cached_relatorios_view = None
+        self._cached_financas_view = None
+        self._cached_views = {}
+        self._cached_clientes_wrap = None
 
         self._load_icons()
         self._build_ui()
-        self.select_item("produtos")
+        self.bind("<Unmap>", lambda _: self.close_active_popups())
+        if initial_item:
+            self.select_item(initial_item)
 
     def _load_icons(self):
-        self._ico_back = _make_chevron_icon((9, 14), color=(25, 118, 210, 255), master=self)
+        self._ico_back = make_chevron_icon((9, 14), master=self)
+        self._ico_back_hover = make_chevron_icon((9, 14), color=HEADER_STYLE.get("chevron_hover_rgba", (25, 118, 210, 255)), master=self)
         self._ico_search = _make_search_icon((16, 16), master=self)
         self._ico_pencil = _make_pencil_icon((15, 15), master=self)
         self._ico_pencil_dark_pil = _make_pencil_icon((16, 16), color=(15, 26, 46, 255), return_pil=True)
+        self._ico_history_dark_pil = _make_history_icon((15, 15), color=(15, 26, 46, 255), return_pil=True)
         self._ico_trash = _make_trash_icon((14, 14), master=self)
+        self._ico_trash_pil = _make_trash_icon((15, 15), color=(220, 38, 38, 255), return_pil=True)
         self._ico_sliders = _make_sliders_icon((17, 17), color=(51, 65, 85, 255), master=self)
         self._ico_sliders_active = _make_sliders_icon((17, 17), color=_hex_to_rgba(_C["primary"]), master=self)
         self._ico_caret_down = _make_caret_icon("down", (12, 7), color=(100, 116, 139, 255), master=self)
         self._ico_caret_up = _make_caret_icon("up", (12, 7), color=_hex_to_rgba(_C["primary"]), master=self)
         self._ico_check = _make_check_icon((13, 13), color=_hex_to_rgba(_C["primary"]), master=self)
-        self._ico_wpp = _make_whatsapp_icon((16, 16), master=self)
+        self._ico_wpp = _make_whatsapp_icon((18, 18), master=self)
 
     def _build_ui(self):
         # ── Cabeçalho único em Canvas atômico (zero rastro/duplicação ao arrastar) ──
@@ -995,69 +879,599 @@ class AreaAdminPage(ctk.CTkFrame):
         self._hdr_canvas.bind("<Button-1>", self._on_hdr_click)
 
         # Área dinâmica de conteúdo em largura total
-        self._content_area = tk.Frame(self, bg=COLORS.get("bg_screen", "#F3F5F9"))
+        self._content_area = tk.Frame(self, bg=COLORS.get("bg_screen", "#F6F4ED"))
         self._content_area.pack(side="top", fill="both", expand=True)
 
+    def _ensure_prod_header_search(self):
+        if self._hdr_prod_search_cv is not None:
+            return
+        cv = tk.Canvas(self._hdr_canvas, height=38, bg=HEADER_STYLE["bg"], bd=0, highlightthickness=0)
+        self._hdr_prod_search_cv = cv
+        self._hdr_prod_search_refs = {}
+        self._hdr_prod_search_focus = False
+        self._hdr_prod_search_w = 0
+        PH = "Buscar produto por nome, código ou categoria"
+        sv = tk.StringVar(value=PH)
+        is_ph = [True]
+        self._hdr_prod_search_var = sv
+        self._hdr_prod_search_ph = PH
+        self._hdr_prod_search_is_ph = is_ph
+
+        def _redraw_sbox(w: int | None = None):
+            sw = int(w or cv.winfo_width() or 520)
+            if sw < 120:
+                sw = 520
+            cv.delete("all")
+            focused = self._hdr_prod_search_focus
+            bcol = _hex_to_rgba("#14532D" if focused else "#CBD5E1")
+            bpx = 1.3 if focused else 1.15
+            key = ("sbox", sw, focused)
+            if key not in self._hdr_prod_search_refs:
+                if len(self._hdr_prod_search_refs) > 24:
+                    self._hdr_prod_search_refs.clear()
+                self._hdr_prod_search_refs[key] = ImageTk.PhotoImage(
+                    _make_box_pil(sw, 38, 9, (255, 255, 255, 255), bcol, border_px=bpx),
+                    master=cv,
+                )
+            cv.create_image(0, 0, image=self._hdr_prod_search_refs[key], anchor="nw")
+            cv.create_image(sw - 14, 19, image=self._ico_search, anchor="e")
+
+        cv.bind("<Configure>", lambda e: _redraw_sbox(e.width))
+        ent = tk.Entry(
+            cv,
+            textvariable=sv,
+            font=_get_font(10),
+            fg="#64748B",
+            bg="#FFFFFF",
+            bd=0,
+            highlightthickness=0,
+            insertbackground="#14532D",
+        )
+        ent.place(x=14, y=7, relwidth=1.0, width=-48, height=24)
+        self._hdr_prod_search_ent = ent
+
+        def _on_fin(_=None):
+            self._hdr_prod_search_focus = True
+            _redraw_sbox()
+            if is_ph[0]:
+                is_ph[0] = False
+                ent.configure(fg="#0B1B33")
+                sv.set("")
+
+        def _on_fout(_=None):
+            self._hdr_prod_search_focus = False
+            _redraw_sbox()
+            if not sv.get().strip():
+                is_ph[0] = True
+                ent.configure(fg="#64748B")
+                sv.set(PH)
+
+        def _on_change(*_):
+            if is_ph[0]:
+                return
+            term = sv.get().strip()
+            self._search_term = term.lower()
+            if getattr(self, "_produtos_view", None) is not None:
+                self._produtos_view.set_search(term)
+
+        cv.bind("<Button-1>", lambda _e: ent.focus_set())
+        ent.bind("<FocusIn>", _on_fin)
+        ent.bind("<FocusOut>", _on_fout)
+        sv.trace_add("write", _on_change)
+
+        def _reset_search():
+            is_ph[0] = True
+            self._hdr_prod_search_focus = False
+            ent.configure(fg="#64748B")
+            sv.set(PH)
+            _redraw_sbox()
+
+        self._reset_prod_header_search = _reset_search
+        _redraw_sbox(520)
+
     def _get_hdr_cta_img(self, text: str, hovered: bool):
-        key = (text, hovered)
-        if key not in self._hdr_cta_cache:
-            font_tuple = _get_font(10.5, "bold")
+        font_tuple = _get_font(10.5, "bold")
+        try:
+            tw = int(tkfont.Font(font=font_tuple, root=self).measure(text))
+        except Exception:
             pil_font = _get_pil_font(font_tuple)
-            d_m = ImageDraw.Draw(Image.new("RGBA", (4, 4)))
-            tb = d_m.textbbox((0, 0), text, font=pil_font)
+            tb = ImageDraw.Draw(Image.new("RGBA", (4, 4))).textbbox((0, 0), text, font=pil_font)
             tw = max(0, tb[2] - tb[0])
-            bw = max(148, tw + 36)
-            bh = 38
-            bg_hex = _C["primary_hover"] if hovered else _C["primary"]
+        bw = max(152, tw + 38)
+        bh = 40
+        bg_hex = _C["primary_hover"] if hovered else _C["primary"]
+        key = (bw, bh, bg_hex)
+        if key not in self._hdr_cta_cache:
             comp = _make_box_pil(bw, bh, 9, _hex_to_rgba(bg_hex))
-            ImageDraw.Draw(comp).text(
-                (bw / 2.0, bh / 2.0), text, font=pil_font, fill=(255, 255, 255, 255), anchor="mm"
-            )
-            self._hdr_cta_cache[key] = (ImageTk.PhotoImage(comp, master=self), bw, bh)
-        return self._hdr_cta_cache[key]
+            self._hdr_cta_cache[key] = ImageTk.PhotoImage(comp, master=self)
+        return self._hdr_cta_cache[key], bw, bh, font_tuple
 
     def _render_header(self, width: int | None = None):
         c = self._hdr_canvas
         w = int(width or c.winfo_width() or 1216)
         if w < 100:
             w = 1216
+        rv_pre = getattr(self, "_relatorios_view", None)
+        fv_pre = getattr(self, "_financas_view", None)
+        active_gv_pre = rv_pre if self._active_item == "relatorios" else (fv_pre if self._active_item == "financas" else None)
+        vdy = getattr(self, "_voltar_dy", 0)
+        in_prod_form = (
+            self._active_item == "produtos"
+            and getattr(self, "_produtos_view", None) is not None
+            and self._produtos_view.is_form_open()
+        )
+        uv_pre = getattr(self, "_usuarios_view", None)
+        in_user_form = (
+            self._active_item == "usuarios"
+            and uv_pre is not None
+            and uv_pre.is_form_open()
+        )
+        is_user_edit = in_user_form and uv_pre.is_editing_user()
+        pv_pre = getattr(self, "_pdvs_view", None)
+        in_pdv_form = (
+            self._active_item == "pdvs"
+            and pv_pre is not None
+            and pv_pre.is_form_open()
+        )
+        is_pdv_edit = in_pdv_form and pv_pre.is_editing_pdv()
+        sig = (
+            w,
+            self._active_item,
+            self._hdr_hover,
+            vdy,
+            in_prod_form,
+            in_user_form,
+            is_user_edit,
+            in_pdv_form,
+            is_pdv_edit,
+            getattr(self, "_historico_cliente_nome", ""),
+            str((getattr(self, "_verificacao_login_event", None) or {}).get("usuario_nome") or ""),
+            str((getattr(self, "_acompanhar_cupom_data", None) or {}).get("codigo") or ""),
+            bool((getattr(self, "_acompanhar_cupom_data", None) or {}).get("ativo", True)),
+            getattr(active_gv_pre, "_preset_label", getattr(active_gv_pre, "_preset", None)) if active_gv_pre is not None else None,
+            getattr(active_gv_pre, "_date_start", getattr(active_gv_pre, "_dt_ini", None)) if active_gv_pre is not None else None,
+            getattr(active_gv_pre, "_date_end", getattr(active_gv_pre, "_dt_fim", None)) if active_gv_pre is not None else None,
+        )
+        if sig == getattr(self, "_last_hdr_sig", None) and getattr(self, "_hdr_hits", None):
+            return
+        self._last_hdr_sig = sig
+
         c.delete("all")
-        c.create_rectangle(0, 0, w, 58, fill=_C["bg"], outline="")
+        c.create_rectangle(0, 0, w, 58, fill=HEADER_STYLE["bg"], outline="")
 
-        voltar_w = 148
-        if self._hdr_hover == "voltar":
-            c.create_rectangle(0, 0, voltar_w, 58, fill="#F8FAFC", outline="")
-        c.create_image(20, 29, image=self._ico_back, anchor="center")
-        img_voltar = _make_text_img("VOLTAR", _get_font(10.5, "semibold"), _C["text"], bg_hex=None, master=c)
-        img_esc = _make_text_img("(SHIFT + ESC)", _get_font(8.5), _C["muted"], bg_hex=None, master=c)
-        c.create_image(36, 21, image=img_voltar, anchor="w")
-        c.create_image(36, 39, image=img_esc, anchor="w")
+        voltar_w = HEADER_STYLE["back_width"]
+        hov_v = (self._hdr_hover == "voltar")
+        c.create_image(20, 29 + vdy, image=self._ico_back_hover if hov_v else self._ico_back, anchor="center", tags=("voltar_lift",))
+        c.create_text(
+            36, 21 + vdy, text="VOLTAR", font=get_header_font(10.5, "semibold"),
+            fill=HEADER_STYLE["voltar_hover_fg"] if hov_v else HEADER_STYLE["voltar_fg"], anchor="w", tags=("voltar_lift",),
+        )
+        c.create_text(
+            36, 39 + vdy, text="(SHIFT + ESC)", font=get_header_font(9),
+            fill=HEADER_STYLE["shortcut_hover_fg"] if hov_v else HEADER_STYLE["shortcut_fg"], anchor="w", tags=("voltar_lift",),
+        )
 
-        c.create_line(voltar_w, 12, voltar_w, 46, fill=_C["divider"], width=1)
+        c.create_line(voltar_w, 12, voltar_w, 46, fill=HEADER_STYLE["divider"], width=1)
 
         title = self._TITLES.get(self._active_item, "Área Administrativa")
-        img_title = _make_text_img(title, _get_font(14.5, "bold"), _C["primary"], bg_hex=_C["bg"], master=c)
-        c.create_image(voltar_w + 20, 29, image=img_title, anchor="w")
-        self._hdr_text_refs = (img_voltar, img_esc, img_title)
+        if in_user_form:
+            title = "Editar Usuário" if is_user_edit else "Novo Usuário"
+        elif in_pdv_form:
+            title = "Editar PDV" if is_pdv_edit else "Novo PDV"
+        elif self._active_item == "verificacao_caixa" and getattr(self, "_verificacao_login_event", None):
+            un = str(self._verificacao_login_event.get("usuario_nome") or "").strip()
+            title = f"Verificação do Caixa — {un}" if un else "Verificação do Caixa"
+        elif self._active_item == "historico_cliente" and getattr(self, "_historico_cliente_nome", ""):
+            title = f"Histórico do Cliente - {self._historico_cliente_nome}"
+        elif self._active_item == "acompanhar_cupom" and getattr(self, "_acompanhar_cupom_data", None):
+            title = f"Acompanhar — {str(self._acompanhar_cupom_data.get('codigo') or 'CUPOM').upper()}"
+        if self._active_item in ("relatorios", "financas"):
+            c.create_text(voltar_w + 20, 19, text=title, font=get_header_font(14.5, "bold"), fill=HEADER_STYLE["title_fg"], anchor="w")
+        elif self._active_item != "produtos" or in_prod_form:
+            c.create_text(voltar_w + 20, 29, text=title, font=get_header_font(15, "bold"), fill=HEADER_STYLE["title_fg"], anchor="w")
+
+        if self._active_item != "acompanhar_cupom" and getattr(self, "_hdr_cupom_sel", None) is not None:
+            try:
+                self._hdr_cupom_sel.close_popup(redraw=False)
+                self._hdr_cupom_sel.place_forget()
+            except Exception:
+                pass
+        if self._active_item not in ("relatorios", "financas") and getattr(self, "_hdr_rel_seg", None) is not None:
+            try:
+                self._hdr_rel_seg.place_forget()
+            except Exception:
+                pass
 
         cta_txt = self._CTA_LABELS.get(self._active_item, "+ NOVO")
-        cta_img, bw, bh = self._get_hdr_cta_img(cta_txt, self._hdr_hover == "cta")
-        bx = max(voltar_w + 180, w - 20 - bw)
-        by = (58 - bh) // 2
-        c.create_image(bx, by, image=cta_img, anchor="nw")
+        if self._active_item == "acompanhar_cupom":
+            if self._hdr_prod_search_cv is not None:
+                self._hdr_prod_search_cv.place_forget()
+            cup_d = getattr(self, "_acompanhar_cupom_data", None) or {}
+            is_at = bool(cup_d.get("ativo", True))
+            st_txt = "Ativo" if is_at else "Inativo"
+            try:
+                tw_title = int(tkfont.Font(font=get_header_font(15, "bold"), root=self).measure(title))
+            except Exception:
+                tw_title = len(title) * 9
+            st_font = _get_font(8.8, "semibold")
+            try:
+                st_tw = int(tkfont.Font(font=st_font, root=self).measure(st_txt))
+            except Exception:
+                st_tw = 40
+            sbw = st_tw + 20
+            sbh = 24
+            sx0 = voltar_w + 20 + tw_title + 12
+            sy0 = (58 - sbh) // 2 + 1
+            s_bg = "#EFF6F2" if is_at else "#FEF3C7"
+            s_bd = "#A7F3D0" if is_at else "#FCD34D"
+            s_fg = "#14532D" if is_at else "#92400E"
+            skey = ("cup_st", st_txt, sbw)
+            if skey not in self._hdr_cta_cache:
+                self._hdr_cta_cache[skey] = ImageTk.PhotoImage(
+                    _make_box_pil(sbw, sbh, 12, _hex_to_rgba(s_bg), _hex_to_rgba(s_bd), border_px=1.0),
+                    master=self,
+                )
+            c.create_image(sx0, sy0, image=self._hdr_cta_cache[skey], anchor="nw")
+            c.create_text(sx0 + sbw / 2.0, sy0 + sbh / 2.0 - 0.5, text=st_txt, font=st_font, fill=s_fg, anchor="center")
 
-        c.create_line(0, 58, w, 58, fill=_C["divider"], width=1)
-        self._hdr_hits = {
-            "voltar": (0, 0, voltar_w, 58),
-            "cta": (bx, by, bx + bw, by + bh),
-        }
+            # Botão Atualizar
+            up_txt = "Atualizar"
+            up_font = _get_font(9.5, "semibold")
+            try:
+                tw_u = int(tkfont.Font(font=up_font, root=self).measure(up_txt))
+            except Exception:
+                tw_u = 64
+            ubw = max(92, tw_u + 28)
+            ubh = 36
+            ubx = max(sx0 + sbw + 180, w - 20 - ubw)
+            uby = (58 - ubh) // 2
+            ubg = _C["hover"] if self._hdr_hover == "atualizar_cupom" else "#FFFFFF"
+            ukey = ("cup_upd", ubw, ubh, ubg)
+            if ukey not in self._hdr_cta_cache:
+                self._hdr_cta_cache[ukey] = ImageTk.PhotoImage(
+                    _make_box_pil(ubw, ubh, 8, _hex_to_rgba(ubg), (203, 213, 225, 255), border_px=1.1),
+                    master=self,
+                )
+            c.create_image(ubx, uby, image=self._hdr_cta_cache[ukey], anchor="nw")
+            c.create_text(ubx + ubw / 2.0, uby + ubh / 2.0 - 0.5, text=up_txt, font=up_font, fill="#1E293B", anchor="center")
+
+            # Seletor de cupom no cabeçalho
+            self._ensure_hdr_cupom_select()
+            sel_w = min(310, max(190, ubx - (sx0 + sbw + 24) - 10))
+            if self._hdr_cupom_sel is not None:
+                self._hdr_cupom_sel.place(x=ubx - 10 - sel_w, y=(58 - 36) // 2, width=sel_w, height=36)
+
+            self._hdr_hits = {
+                "voltar": (0, 0, voltar_w, 58),
+                "atualizar_cupom": (ubx, uby, ubx + ubw, uby + ubh),
+            }
+        elif (
+            (self._active_item == "produtos" and in_prod_form)
+            or (self._active_item == "usuarios" and in_user_form)
+            or (self._active_item == "pdvs" and in_pdv_form)
+            or (self._active_item == "verificacao_caixa")
+        ):
+            if self._hdr_prod_search_cv is not None:
+                self._hdr_prod_search_cv.place_forget()
+            self._hdr_hits = {
+                "voltar": (0, 0, voltar_w, 58),
+            }
+        elif self._active_item == "produtos":
+            self._ensure_prod_header_search()
+            cta_font = _get_font(10.5, "bold")
+            try:
+                tw_c = int(tkfont.Font(font=cta_font, root=self).measure(cta_txt))
+            except Exception:
+                tw_c = len(cta_txt) * 8
+            bw = max(148, tw_c + 36)
+            bh = 40
+            if self._active_item in ("relatorios", "financas"):
+                cbg = _C["primary_hover"] if self._hdr_hover == "cta" else _C["primary"]
+            else:
+                cbg = "#166534" if self._hdr_hover == "cta" else "#14532D"
+            ckey = ("prod_cta", bw, bh, cbg)
+            if ckey not in self._hdr_cta_cache:
+                self._hdr_cta_cache[ckey] = ImageTk.PhotoImage(_make_box_pil(bw, bh, 9, _hex_to_rgba(cbg)), master=self)
+            bx = max(voltar_w + 280, w - 20 - bw)
+            by = (58 - bh) // 2
+            c.create_image(bx, by, image=self._hdr_cta_cache[ckey], anchor="nw")
+            c.create_text(bx + bw / 2.0, by + bh / 2.0 - 1.5, text=cta_txt, font=cta_font, fill="#FFFFFF", anchor="center")
+
+            sx = voltar_w + 18
+            sw = min(680, max(220, bx - sx - 24))
+            self._hdr_prod_search_cv.place(x=sx, y=10, width=sw, height=38)
+            self._hdr_hits = {
+                "voltar": (0, 0, voltar_w, 58),
+                "cta": (bx, by, bx + bw, by + bh),
+            }
+        elif self._active_item == "compras":
+            if self._hdr_prod_search_cv is not None:
+                self._hdr_prod_search_cv.place_forget()
+            cta_font = _get_font(10, "bold")
+            try:
+                tw_c = int(tkfont.Font(font=cta_font, root=self).measure(cta_txt))
+            except Exception:
+                tw_c = len(cta_txt) * 8
+            bw = max(136, tw_c + 34)
+            bh = 38
+            if self._active_item in ("relatorios", "financas"):
+                cbg = _C["primary_hover"] if self._hdr_hover == "cta" else _C["primary"]
+            else:
+                cbg = "#166534" if self._hdr_hover == "cta" else "#14532D"
+            ckey = ("cmp_cta", bw, bh, cbg)
+            if ckey not in self._hdr_cta_cache:
+                self._hdr_cta_cache[ckey] = ImageTk.PhotoImage(_make_box_pil(bw, bh, 8, _hex_to_rgba(cbg)), master=self)
+            bx = max(voltar_w + 200, w - 20 - bw)
+            by = (58 - bh) // 2
+            c.create_image(bx, by, image=self._hdr_cta_cache[ckey], anchor="nw")
+            c.create_text(bx + bw / 2.0, by + bh / 2.0 - 1.0, text=cta_txt, font=cta_font, fill="#FFFFFF", anchor="center")
+
+            ins_txt = "Insumos Cadastrados"
+            ins_font = _get_font(9.8, "semibold")
+            try:
+                tw_i = int(tkfont.Font(font=ins_font, root=self).measure(ins_txt))
+            except Exception:
+                tw_i = len(ins_txt) * 7
+            ibw = max(148, tw_i + 28)
+            ibh = 38
+            ibx = max(voltar_w + 180, bx - 10 - ibw)
+            iby = (58 - ibh) // 2
+            ibg = _C["hover"] if self._hdr_hover == "insumos_cadastrados" else "#FFFFFF"
+            ikey = ("cmp_ins", ibw, ibh, ibg)
+            if ikey not in self._hdr_cta_cache:
+                self._hdr_cta_cache[ikey] = ImageTk.PhotoImage(
+                    _make_box_pil(ibw, ibh, 8, _hex_to_rgba(ibg), (203, 213, 225, 255), border_px=1.15),
+                    master=self,
+                )
+            c.create_image(ibx, iby, image=self._hdr_cta_cache[ikey], anchor="nw")
+            c.create_text(ibx + ibw / 2.0, iby + ibh / 2.0 - 1.0, text=ins_txt, font=ins_font, fill="#1E293B", anchor="center")
+
+            self._hdr_hits = {
+                "voltar": (0, 0, voltar_w, 58),
+                "cta": (bx, by, bx + bw, by + bh),
+                "insumos_cadastrados": (ibx, iby, ibx + ibw, iby + ibh),
+            }
+        elif self._active_item in ("insumos_cadastrados", "cupons"):
+            if self._hdr_prod_search_cv is not None:
+                self._hdr_prod_search_cv.place_forget()
+            cta_font = _get_font(10, "bold")
+            try:
+                tw_c = int(tkfont.Font(font=cta_font, root=self).measure(cta_txt))
+            except Exception:
+                tw_c = len(cta_txt) * 8
+            bw = max(136, tw_c + 34)
+            bh = 38
+            if self._active_item in ("relatorios", "financas"):
+                cbg = _C["primary_hover"] if self._hdr_hover == "cta" else _C["primary"]
+            else:
+                cbg = "#166534" if self._hdr_hover == "cta" else "#14532D"
+            ckey = ("emerald_cta", self._active_item, bw, bh, cbg)
+            if ckey not in self._hdr_cta_cache:
+                self._hdr_cta_cache[ckey] = ImageTk.PhotoImage(_make_box_pil(bw, bh, 8, _hex_to_rgba(cbg)), master=self)
+            bx = max(voltar_w + 200, w - 20 - bw)
+            by = (58 - bh) // 2
+            c.create_image(bx, by, image=self._hdr_cta_cache[ckey], anchor="nw")
+            c.create_text(bx + bw / 2.0, by + bh / 2.0 - 1.0, text=cta_txt, font=cta_font, fill="#FFFFFF", anchor="center")
+            self._hdr_hits = {
+                "voltar": (0, 0, voltar_w, 58),
+                "cta": (bx, by, bx + bw, by + bh),
+            }
+        elif self._active_item in ("extrato_pagamentos", "relatorios", "financas"):
+            if self._hdr_prod_search_cv is not None:
+                self._hdr_prod_search_cv.place_forget()
+            from pages.extrato_pagamentos import _make_printer_outline_icon
+            from pages.resumo_clientes import _make_export_icon
+            if not hasattr(self, "_ico_export_white"):
+                self._ico_export_white = _make_export_icon((15, 15), color=(255, 255, 255, 255), master=self)
+            if not hasattr(self, "_ico_print_dark"):
+                self._ico_print_dark = _make_printer_outline_icon((15, 15), color=(30, 41, 59, 255), master=self)
+            cta_font = _get_font(10.5, "bold")
+            try:
+                tw_c = int(tkfont.Font(font=cta_font, root=self).measure(cta_txt))
+            except Exception:
+                tw_c = len(cta_txt) * 8
+            is_fin = (self._active_item == "financas")
+            bw = max(144, (tw_c + 34) if is_fin else (tw_c + 15 + 8 + 30))
+            bh = 40
+            if self._active_item in ("relatorios", "financas"):
+                cbg = _C["primary_hover"] if self._hdr_hover == "cta" else _C["primary"]
+            else:
+                cbg = "#166534" if self._hdr_hover == "cta" else "#14532D"
+            ckey = ("ext_csv", bw, bh, cbg)
+            if ckey not in self._hdr_cta_cache:
+                self._hdr_cta_cache[ckey] = ImageTk.PhotoImage(_make_box_pil(bw, bh, 9, _hex_to_rgba(cbg)), master=self)
+            bx = max(voltar_w + 180, w - 20 - bw)
+            by = (58 - bh) // 2
+            c.create_image(bx, by, image=self._hdr_cta_cache[ckey], anchor="nw")
+            if is_fin:
+                c.create_text(bx + bw / 2.0, by + bh / 2.0 - 1.5, text=cta_txt, font=cta_font, fill="#FFFFFF", anchor="center")
+            else:
+                cix = bx + (bw - (15 + 8 + tw_c)) / 2.0
+                c.create_image(cix + 7.5, by + bh / 2.0, image=self._ico_export_white, anchor="center")
+                c.create_text(cix + 23, by + bh / 2.0 - 1.5, text=cta_txt, font=cta_font, fill="#FFFFFF", anchor="w")
+
+            if self._active_item in ("relatorios", "financas"):
+                rv = getattr(self, "_relatorios_view" if self._active_item == "relatorios" else "_financas_view", None)
+                if self._active_item == "relatorios":
+                    cur_preset = getattr(rv, "_preset_label", "Últimos 7 dias")
+                else:
+                    cur_preset = getattr(rv, "_preset", "Últimos 7 dias")
+                    if cur_preset == "Custom":
+                        cur_preset = "Personalizar"
+
+                if self._hdr_rel_seg is None or not self._hdr_rel_seg.winfo_exists():
+                    from pages.relatorios_gestao import _SegmentedPeriodBar
+
+                    def _on_seg(lbl: str):
+                        v = getattr(
+                            self,
+                            "_relatorios_view" if self._active_item == "relatorios" else "_financas_view",
+                            None,
+                        )
+                        if v is not None:
+                            v._on_segmented_period_click(lbl)
+
+                    self._hdr_rel_seg = _SegmentedPeriodBar(
+                        c,
+                        on_select=_on_seg,
+                        active=cur_preset,
+                        screen_bg=HEADER_STYLE["bg"],
+                    )
+                if rv is not None:
+                    rv._seg_bar = self._hdr_rel_seg
+                    self._hdr_rel_seg.set_active(cur_preset)
+
+                seg_w = int(self._hdr_rel_seg.cget("width"))
+                seg_h = int(self._hdr_rel_seg.cget("height"))
+                seg_x = max(voltar_w + 220, bx - 12 - seg_w)
+                seg_y = (58 - seg_h) // 2
+                self._hdr_rel_seg_rect = (seg_x, seg_y, seg_w, seg_h)
+                self._hdr_rel_seg.place(in_=c, x=seg_x, y=seg_y)
+
+                if self._active_item in ("relatorios", "financas"):
+                    default_sub = (
+                        "Relatório completo (7 dias) de desempenho, evolução diária, produtos vendidos e despesas."
+                        if self._active_item == "relatorios"
+                        else "Despesas fixas, operacionais, temporárias, fatura e resultado líquido (últimos 7 dias)."
+                    )
+                    sub_raw = (
+                        rv.get_period_subtitle()
+                        if rv is not None and hasattr(rv, "get_period_subtitle")
+                        else default_sub
+                    )
+                    sub_font = _get_font(8.6)
+                    avail_sub = seg_x - (voltar_w + 20) - 16
+                    if avail_sub >= 120:
+                        sub_cache = getattr(self, "_hdr_sub_cache", None)
+                        if sub_cache is None:
+                            sub_cache = {}
+                            self._hdr_sub_cache = sub_cache
+                        ck_sub = (sub_raw, avail_sub // 6)
+                        sub_txt = sub_cache.get(ck_sub)
+                        if sub_txt is None:
+                            sub_txt = sub_raw
+                            try:
+                                f_sub = getattr(self, "_hdr_sub_tkf", None)
+                                if f_sub is None:
+                                    f_sub = tkfont.Font(font=sub_font, root=self)
+                                    self._hdr_sub_tkf = f_sub
+                                if f_sub.measure(sub_txt) > avail_sub:
+                                    lo, hi = 12, len(sub_txt)
+                                    while lo < hi:
+                                        mid = (lo + hi + 1) // 2
+                                        if f_sub.measure(sub_txt[:mid].rstrip() + "…") <= avail_sub:
+                                            lo = mid
+                                        else:
+                                            hi = mid - 1
+                                    sub_txt = sub_txt[:lo].rstrip() + "…"
+                            except Exception:
+                                pass
+                            if len(sub_cache) > 64:
+                                sub_cache.clear()
+                            sub_cache[ck_sub] = sub_txt
+                        c.create_text(voltar_w + 20, 41, text=sub_txt, font=sub_font, fill="#64748B", anchor="w")
+
+                self._hdr_hits = {
+                    "voltar": (0, 0, voltar_w, 58),
+                    "cta": (bx, by, bx + bw, by + bh),
+                }
+            else:
+                pr_txt = "Imprimir DRE" if self._active_item == "financas" else "Imprimir Extrato"
+                pr_font = _get_font(10, "semibold")
+                try:
+                    tw_p = int(tkfont.Font(font=pr_font, root=self).measure(pr_txt))
+                except Exception:
+                    tw_p = len(pr_txt) * 7
+                pbw = tw_p + 15 + 8 + 30
+                pbh = 40
+                pbx = max(voltar_w + 180, bx - 10 - pbw)
+                pby = (58 - pbh) // 2
+                pbg = _C["hover"] if self._hdr_hover == "imprimir_extrato" else "#FFFFFF"
+                pkey = ("ext_print", pbw, pbh, pbg)
+                if pkey not in self._hdr_cta_cache:
+                    self._hdr_cta_cache[pkey] = ImageTk.PhotoImage(
+                        _make_box_pil(pbw, pbh, 9, _hex_to_rgba(pbg), (184, 196, 212, 255), border_px=1.2),
+                        master=self,
+                    )
+                c.create_image(pbx, pby, image=self._hdr_cta_cache[pkey], anchor="nw")
+                pix0 = pbx + (pbw - (15 + 8 + tw_p)) / 2.0
+                c.create_image(pix0 + 7.5, pby + pbh / 2.0, image=self._ico_print_dark, anchor="center")
+                c.create_text(pix0 + 23, pby + pbh / 2.0 - 1.5, text=pr_txt, font=pr_font, fill="#1E293B", anchor="w")
+                self._hdr_hits = {
+                    "voltar": (0, 0, voltar_w, 58),
+                    "cta": (bx, by, bx + bw, by + bh),
+                    "imprimir_extrato": (pbx, pby, pbx + pbw, pby + pbh),
+                }
+        else:
+            if self._hdr_prod_search_cv is not None:
+                self._hdr_prod_search_cv.place_forget()
+            cta_img, bw, bh, cta_font = self._get_hdr_cta_img(cta_txt, self._hdr_hover == "cta")
+            bx = max(voltar_w + 180, w - 20 - bw)
+            by = (58 - bh) // 2
+            c.create_image(bx, by, image=cta_img, anchor="nw")
+            c.create_text(bx + bw / 2.0, by + bh / 2.0 - 1.5, text=cta_txt, font=cta_font, fill="#FFFFFF", anchor="center")
+
+            self._hdr_hits = {
+                "voltar": (0, 0, voltar_w, 58),
+                "cta": (bx, by, bx + bw, by + bh),
+            }
+
+        if self._active_item == "historico_cliente":
+            ext_txt = "Extrato de Pagamentos"
+            ext_font = _get_font(10, "semibold")
+            try:
+                tw_e = int(tkfont.Font(font=ext_font, root=self).measure(ext_txt))
+            except Exception:
+                tw_e = len(ext_txt) * 7
+            if not hasattr(self, "_ico_extrato"):
+                from pages.historico_cliente import _make_receipt_icon
+                self._ico_extrato = _make_receipt_icon((15, 15), color=_hex_to_rgba("#1E293B"), master=self)
+            ebw = tw_e + 15 + 8 + 32
+            ebh = 40
+            ebx = max(voltar_w + 180, bx - 10 - ebw)
+            eby = (58 - ebh) // 2
+            ebg = _C["hover"] if self._hdr_hover == "extrato" else "#FFFFFF"
+            ekey = ("extrato", ebw, ebh, ebg)
+            if ekey not in self._hdr_cta_cache:
+                comp_e = _make_box_pil(ebw, ebh, 9, _hex_to_rgba(ebg), (184, 196, 212, 255), border_px=1.2)
+                self._hdr_cta_cache[ekey] = ImageTk.PhotoImage(comp_e, master=self)
+            c.create_image(ebx, eby, image=self._hdr_cta_cache[ekey], anchor="nw")
+            ix0 = ebx + (ebw - (15 + 8 + tw_e)) / 2.0
+            c.create_image(ix0 + 7.5, eby + ebh / 2.0, image=self._ico_extrato, anchor="center")
+            c.create_text(ix0 + 23, eby + ebh / 2.0 - 1.5, text=ext_txt, font=ext_font, fill="#1E293B", anchor="w")
+            self._hdr_hits["extrato"] = (ebx, eby, ebx + ebw, eby + ebh)
+
+        c.create_line(0, 58, w, 58, fill=HEADER_STYLE["divider"], width=1)
+
+    def _step_voltar_jump(self):
+        if getattr(self, "_voltar_anim_job", None) is not None:
+            try:
+                self.after_cancel(self._voltar_anim_job)
+            except Exception:
+                pass
+            self._voltar_anim_job = None
+        if not self.winfo_exists():
+            return
+        diff = self._voltar_target_dy - self._voltar_dy
+        if diff == 0:
+            return
+        step = -1 if diff < 0 else 1
+        self._hdr_canvas.move("voltar_lift", 0, step)
+        self._voltar_dy += step
+        if self._voltar_dy != self._voltar_target_dy:
+            self._voltar_anim_job = self.after(14, self._step_voltar_jump)
 
     def _set_hdr_hover(self, target):
         if target == self._hdr_hover:
             return
+        prev = self._hdr_hover
         self._hdr_hover = target
         self._hdr_canvas.configure(cursor="hand2" if target else "")
+        if target == "voltar" or prev == "voltar":
+            self._voltar_target_dy = -3 if target == "voltar" else 0
         self._render_header()
+        if self._voltar_dy != self._voltar_target_dy:
+            self._step_voltar_jump()
 
     def _on_hdr_motion(self, event):
         x, y = event.x, event.y
@@ -1076,6 +1490,22 @@ class AreaAdminPage(ctk.CTkFrame):
                     self._on_voltar()
                 elif name == "cta":
                     self._on_new_clicked()
+                elif name == "extrato" and getattr(self, "_historico_view", None) is not None:
+                    self._historico_view.open_extrato_modal()
+                elif name == "imprimir_extrato":
+                    if self._active_item == "extrato_pagamentos" and getattr(self, "_extrato_view", None) is not None:
+                        self._extrato_view.open_print_action()
+                    elif self._active_item == "relatorios" and getattr(self, "_relatorios_view", None) is not None:
+                        self._relatorios_view.print_report()
+                    elif self._active_item == "financas" and getattr(self, "_financas_view", None) is not None:
+                        self._financas_view.print_dre()
+                elif name == "insumos_cadastrados" and getattr(self, "_compras_view", None) is not None:
+                    self.select_item("insumos_cadastrados")
+                elif name == "atualizar_cupom" and getattr(self, "_acompanhar_cupom_view", None) is not None:
+                    self._acompanhar_cupom_view.refresh_data()
+                    self._acompanhar_cupom_data = dict(self._acompanhar_cupom_view._cupom)
+                    self._ensure_hdr_cupom_select()
+                    self._render_header()
                 return
 
     # ── Seleção de Sub-tela e Atualização de Dados ───────────────────────────
@@ -1092,9 +1522,11 @@ class AreaAdminPage(ctk.CTkFrame):
         item_id = self._ID_ALIASES.get(item_id, item_id)
         self.close_active_popups()
         self._active_item = item_id
-        self._render_header()
         self._search_term = ""
+        if item_id == "produtos" and hasattr(self, "_reset_prod_header_search"):
+            self._reset_prod_header_search()
         self._render_active_content()
+        self._render_header()
 
     def refresh_data(self):
         """Recarrega a listagem ativa ao reentrar na Área Administrativa."""
@@ -1103,16 +1535,133 @@ class AreaAdminPage(ctk.CTkFrame):
     def force_immediate_responsive_layout(self, w: int = None, h: int = None, fast_only: bool = False):
         """Sincroniza imediatamente o cabeçalho e os cards durante resize e maximização."""
         try:
-            if w and w > 120:
-                self._render_header(w)
-            self.update_idletasks()
+            hdr_w = int(self._hdr_canvas.winfo_width() or w or 0)
+            if hdr_w > 120:
+                self._render_header(hdr_w)
+            active_gv = (
+                getattr(self, "_relatorios_view", None)
+                if self._active_item == "relatorios"
+                else (getattr(self, "_financas_view", None) if self._active_item == "financas" else None)
+            )
+            if active_gv is not None:
+                try:
+                    adm_w = int(self.winfo_width() or 0)
+                    cv_g = getattr(active_gv, "_cv", None)
+                    if adm_w > 240 and cv_g is not None and cv_g.winfo_exists():
+                        if hasattr(cv_g, "refresh_scrollregion"):
+                            cv_g.refresh_scrollregion()
+                        else:
+                            sb_w = 14 if self._active_item == "relatorios" else 12
+                            target_cw = max(200, adm_w - sb_w)
+                            if self._active_item == "relatorios" and hasattr(active_gv, "_win_id"):
+                                if getattr(active_gv, "_last_scroll_w", 0) != target_cw:
+                                    active_gv._last_scroll_w = target_cw
+                                    cv_g.itemconfigure(active_gv._win_id, width=target_cw)
+                            elif self._active_item == "financas" and hasattr(active_gv, "_body_win"):
+                                if getattr(active_gv, "_last_scroll_w", 0) != target_cw:
+                                    active_gv._last_scroll_w = target_cw
+                                    cv_g.itemconfig(active_gv._body_win, width=target_cw)
+                    if not fast_only:
+                        active_gv.update_idletasks()
+                except Exception:
+                    pass
+                cb = getattr(active_gv, "_reposition_period_cb", None)
+                s_rect = getattr(self, "_hdr_rel_seg_rect", None)
+                if cb is not None and s_rect is not None:
+                    sx, sy, sw_s, sh_s = s_rect
+                    ch = self._hdr_canvas
+                    pop_w_ref = int(getattr(active_gv, "_period_pop_w", 432))
+                    cb(None, anchor_override=(ch.winfo_rootx() + sx + sw_s - pop_w_ref, ch.winfo_rooty() + sy + sh_s + 8))
+            elif self._active_item == "produtos" and getattr(self, "_produtos_view", None) is not None:
+                fv = getattr(self._produtos_view, "_form_view", None)
+                if self._produtos_view.is_form_open() and fv is not None and hasattr(fv, "_cv"):
+                    cw = int(self.winfo_width() or w or 0)
+                    if cw > 240:
+                        if hasattr(fv._cv, "refresh_scrollregion"):
+                            fv._cv.refresh_scrollregion()
+                        elif hasattr(fv, "_win_id"):
+                            fv._cv.itemconfig(fv._win_id, width=max(200, cw - 14))
         except Exception:
             pass
 
     def set_return_to(self, page_id: str):
         self._return_to = page_id or "home"
 
+    def open_historico_cliente(self, cliente_row: dict, return_item: str | None = None):
+        """Abre a página completa 'Histórico do Cliente - Nome' a partir do Resumo ou Cadastro Cliente."""
+        self._historico_return_item = (
+            return_item
+            or (self._active_item if self._active_item in ("clientes", "resumo_clientes") else "resumo_clientes")
+        )
+        self._historico_cliente_row = dict(cliente_row or {})
+        self._historico_cliente_nome = str(self._historico_cliente_row.get("nome") or "Cliente").strip()
+        self.select_item("historico_cliente")
+
+    def _ensure_hdr_cupom_select(self):
+        from pages.cadastro_produtos import _RoundedSelect
+        all_c = get_all_cupons(force_reload=False) or []
+        opts = [
+            (str(c.get("id") or c.get("codigo")), f"{c.get('codigo')} — {c.get('categoria')}")
+            for c in all_c if isinstance(c, dict) and c.get("codigo")
+        ]
+        cur_d = getattr(self, "_acompanhar_cupom_data", None) or {}
+        cur_k = str(cur_d.get("id") or cur_d.get("codigo") or "")
+
+        def _on_pick(new_k: str):
+            for c_row in get_all_cupons(force_reload=True):
+                if str(c_row.get("id") or c_row.get("codigo")) == new_k:
+                    self._acompanhar_cupom_data = dict(c_row)
+                    if getattr(self, "_acompanhar_cupom_view", None) is not None:
+                        self._acompanhar_cupom_view.load_cupom(c_row)
+                    self._render_header()
+                    break
+
+        if self._hdr_cupom_sel is None or not self._hdr_cupom_sel.winfo_exists():
+            self._hdr_cupom_sel = _RoundedSelect(
+                self._hdr_canvas,
+                options=opts,
+                selected_key=cur_k,
+                height=36,
+                radius=8,
+                bg_outer=HEADER_STYLE["bg"],
+                on_change=_on_pick,
+            )
+        else:
+            self._hdr_cupom_sel._items = list(opts)
+            self._hdr_cupom_sel.set(cur_k)
+
+    def open_acompanhar_cupom(self, cupom: dict):
+        self._acompanhar_cupom_data = dict(cupom or {})
+        self.select_item("acompanhar_cupom")
+        self._ensure_hdr_cupom_select()
+        self._render_header()
+
+    def open_verificacao_caixa(self, login_event: dict | None = None):
+        self._verificacao_login_event = dict(login_event or {})
+        self.select_item("verificacao_caixa")
+
     def _on_voltar(self):
+        if self._active_item == "acompanhar_cupom":
+            self.select_item("cupons")
+            return
+        if self._active_item == "insumos_cadastrados":
+            self.select_item("compras")
+            return
+        if self._active_item == "verificacao_caixa":
+            self.select_item("historico_login")
+            return
+        if self._active_item == "produtos" and getattr(self, "_produtos_view", None) is not None and self._produtos_view.is_form_open():
+            self._produtos_view.close_form(refresh=False)
+            return
+        if self._active_item == "usuarios" and getattr(self, "_usuarios_view", None) is not None and self._usuarios_view.is_form_open():
+            self._usuarios_view.close_form(refresh=False)
+            return
+        if self._active_item == "pdvs" and getattr(self, "_pdvs_view", None) is not None and self._pdvs_view.is_form_open():
+            self._pdvs_view.close_form(refresh=False)
+            return
+        if self._active_item == "historico_cliente":
+            self.select_item(getattr(self, "_historico_return_item", None) or "resumo_clientes")
+            return
         target = getattr(self, "_return_to", "home") or "home"
         self._nav(target)
 
@@ -1129,22 +1678,225 @@ class AreaAdminPage(ctk.CTkFrame):
                             page._build_categories_list()
                         if hasattr(page, "_refresh_products_grid"):
                             page._rendered_categoria = None
+                            page._rendered_prod_keys = None
                             page._refresh_products_grid()
+                        if hasattr(page, "sync_cupons_and_grid"):
+                            page.sync_cupons_and_grid()
+        except Exception:
+            pass
+
+    def prewarm_financas(self):
+        """Pré-carrega a subpágina Finanças em segundo plano para troca instantânea."""
+        try:
+            if not self.winfo_exists():
+                return
+            if getattr(self, "_cached_financas_view", None) is None:
+                from pages.financas_gestao import FinancasGestaoView
+                self._cached_financas_view = FinancasGestaoView(self._content_area, admin_page=self, app=self._app)
         except Exception:
             pass
 
     def _render_active_content(self):
+        rz_hwnd = freeze_redraw(self._content_area)
+        try:
+            self._render_active_content_impl()
+            if self._content_area.winfo_exists():
+                self._content_area.update_idletasks()
+        finally:
+            thaw_redraw(rz_hwnd)
+
+    def _render_active_content_impl(self):
         self._resumo_view = None
+        self._historico_view = None
+        self._extrato_view = None
+        self._relatorios_view = None
+        self._financas_view = None
+        self._produtos_view = None
+        self._compras_view = None
+        self._insumos_view = None
+        self._cupons_view = None
+        self._acompanhar_cupom_view = None
+        self._usuarios_view = None
+        self._pdvs_view = None
+        self._historico_login_view = None
+        self._verificacao_caixa_view = None
+
+        cached_rel = getattr(self, "_cached_relatorios_view", None)
+        cached_fin = getattr(self, "_cached_financas_view", None)
+        cached_cli = getattr(self, "_cached_clientes_wrap", None)
+        cached_set = {v for v in (getattr(self, "_cached_views", {}) or {}).values() if v is not None}
+        if cached_rel is not None:
+            cached_set.add(cached_rel)
+        if cached_fin is not None:
+            cached_set.add(cached_fin)
+        if cached_cli is not None:
+            cached_set.add(cached_cli)
+
         for ch in self._content_area.winfo_children():
-            ch.destroy()
+            if ch in cached_set:
+                ch.pack_forget()
+            else:
+                ch.destroy()
+
+        def _reuse_or_create(key: str, factory, attr_name: str, close_subform: bool = False):
+            vw = self._cached_views.get(key)
+            if vw is not None and vw.winfo_exists():
+                setattr(self, attr_name, vw)
+                if close_subform and hasattr(vw, "is_form_open") and vw.is_form_open():
+                    vw.close_form(refresh=False)
+                vw.pack(fill="both", expand=True)
+                if hasattr(vw, "refresh_data"):
+                    vw.refresh_data()
+                return vw
+            vw = factory()
+            self._cached_views[key] = vw
+            setattr(self, attr_name, vw)
+            vw.pack(fill="both", expand=True)
+            return vw
+
+        if self._active_item == "produtos":
+            from pages.cadastro_produtos import CadastroProdutosView
+            _reuse_or_create(
+                "produtos",
+                lambda: CadastroProdutosView(self._content_area, admin_page=self, app=self._app),
+                "_produtos_view",
+                close_subform=True,
+            )
+            return
+        if self._active_item == "compras":
+            from pages.compras_producao import ComprasProducaoView
+            _reuse_or_create(
+                "compras",
+                lambda: ComprasProducaoView(self._content_area, admin_page=self, app=self._app),
+                "_compras_view",
+            )
+            return
+        if self._active_item == "insumos_cadastrados":
+            from pages.insumos_cadastrados import InsumosCadastradosView
+            _reuse_or_create(
+                "insumos_cadastrados",
+                lambda: InsumosCadastradosView(self._content_area, admin_page=self, app=self._app),
+                "_insumos_view",
+            )
+            return
+        if self._active_item == "cupons":
+            from pages.cupons_desconto import CuponsDescontoView
+            _reuse_or_create(
+                "cupons",
+                lambda: CuponsDescontoView(self._content_area, admin_page=self, app=self._app),
+                "_cupons_view",
+            )
+            return
+        if self._active_item == "acompanhar_cupom":
+            from pages.acompanhar_cupom import AcompanharCupomView
+            self._acompanhar_cupom_view = AcompanharCupomView(
+                self._content_area, admin_page=self, app=self._app, cupom=self._acompanhar_cupom_data,
+            )
+            self._acompanhar_cupom_view.pack(fill="both", expand=True)
+            return
 
         if self._active_item == "clientes":
+            if cached_cli is not None and cached_cli.winfo_exists():
+                cached_cli.pack(fill="both", expand=True, padx=6, pady=4)
+                if hasattr(cached_cli, "_reset_search_fn"):
+                    cached_cli._reset_search_fn()
+                if hasattr(cached_cli, "_refresh_clientes_fn"):
+                    cached_cli._refresh_clientes_fn(preserve_scroll=False)
+                return
             self._render_clientes_master_detail()
             return
         if self._active_item == "resumo_clientes":
             from pages.resumo_clientes import ResumoClientesView
-            self._resumo_view = ResumoClientesView(self._content_area, admin_page=self, app=self._app)
-            self._resumo_view.pack(fill="both", expand=True)
+            _reuse_or_create(
+                "resumo_clientes",
+                lambda: ResumoClientesView(self._content_area, admin_page=self, app=self._app),
+                "_resumo_view",
+            )
+            return
+        if self._active_item == "extrato_pagamentos":
+            from pages.extrato_pagamentos import ExtratoPagamentosView
+            _reuse_or_create(
+                "extrato_pagamentos",
+                lambda: ExtratoPagamentosView(self._content_area, admin_page=self, app=self._app),
+                "_extrato_view",
+            )
+            return
+        if self._active_item == "relatorios":
+            if cached_rel is not None and cached_rel.winfo_exists():
+                self._relatorios_view = cached_rel
+                cached_rel.pack(fill="both", expand=True)
+                cached_rel.refresh_data(only_if_changed=True)
+            else:
+                from pages.relatorios_gestao import RelatoriosGestaoView
+                self._relatorios_view = RelatoriosGestaoView(self._content_area, admin_page=self, app=self._app)
+                self._cached_relatorios_view = self._relatorios_view
+                self._relatorios_view.pack(fill="both", expand=True)
+            return
+        if self._active_item == "financas":
+            if cached_fin is not None and cached_fin.winfo_exists():
+                self._financas_view = cached_fin
+                cached_fin.pack(fill="both", expand=True)
+                cached_fin.refresh_data(only_if_changed=True)
+            else:
+                from pages.financas_gestao import FinancasGestaoView
+                self._financas_view = FinancasGestaoView(self._content_area, admin_page=self, app=self._app)
+                self._cached_financas_view = self._financas_view
+                self._financas_view.pack(fill="both", expand=True)
+            return
+        if self._active_item == "historico_cliente":
+            from pages.historico_cliente import HistoricoClienteView
+            self._historico_view = HistoricoClienteView(
+                self._content_area,
+                admin_page=self,
+                cliente_row=self._historico_cliente_row or {},
+                app=self._app,
+            )
+            self._historico_view.pack(fill="both", expand=True)
+            return
+        if self._active_item == "usuarios":
+            from pages.usuarios_admin import UsuariosAdminView
+            _reuse_or_create(
+                "usuarios",
+                lambda: UsuariosAdminView(self._content_area, admin_page=self, app=self._app),
+                "_usuarios_view",
+                close_subform=True,
+            )
+            return
+        if self._active_item == "pdvs":
+            from pages.pdvs_admin import PdvsAdminView
+            _reuse_or_create(
+                "pdvs",
+                lambda: PdvsAdminView(self._content_area, admin_page=self, app=self._app),
+                "_pdvs_view",
+                close_subform=True,
+            )
+            return
+        if self._active_item == "historico_login":
+            from pages.historico_login import HistoricoLoginView
+            init_u = getattr(self, "_pending_login_user_filter", None) or "Todos"
+            self._pending_login_user_filter = None
+            vw_hl = self._cached_views.get("historico_login")
+            if vw_hl is not None and vw_hl.winfo_exists():
+                self._historico_login_view = vw_hl
+                vw_hl._user_filter = init_u
+                vw_hl.pack(fill="both", expand=True)
+                vw_hl.refresh_data()
+                return
+            self._historico_login_view = HistoricoLoginView(
+                self._content_area, admin_page=self, app=self._app, initial_user=init_u,
+            )
+            self._cached_views["historico_login"] = self._historico_login_view
+            self._historico_login_view.pack(fill="both", expand=True)
+            return
+        if self._active_item == "verificacao_caixa":
+            from pages.verificacao_caixa import VerificacaoCaixaView
+            self._verificacao_caixa_view = VerificacaoCaixaView(
+                self._content_area,
+                admin_page=self,
+                login_event=getattr(self, "_verificacao_login_event", None),
+                app=self._app,
+            )
+            self._verificacao_caixa_view.pack(fill="both", expand=True)
             return
 
         card = tk.Frame(self._content_area, bg=_C["bg"], highlightbackground=_C["divider"], highlightthickness=1)
@@ -1302,7 +2054,8 @@ class AreaAdminPage(ctk.CTkFrame):
                     item.get("categoria", "Padrão"),
                 ]
                 on_edit = lambda it=item: self._open_cliente_editor(it)
-                on_del = None
+                is_def_c = (item.get("id") == 4) or (str(item.get("nome") or "").strip().upper() == "CONSUMIDOR FINAL - PADRÃO")
+                on_del = None if is_def_c else (lambda it=item: self._delete_cliente(it))
 
             rx = 0.0
             for val, (_c_title, relw) in zip(vals, cols[:-1]):
@@ -1379,39 +2132,60 @@ class AreaAdminPage(ctk.CTkFrame):
             self.refresh_data()
 
     @staticmethod
-    def _cli_base_status(cli: dict) -> str:
+    def _cli_base_status(cli: dict, freq_id: dict | None = None, freq_nm: dict | None = None, min_dias: int = 3) -> str:
         explicit = str(cli.get("status") or "").strip()
         if explicit and explicit != "Inativo":
             return explicit
         cat = str(cli.get("categoria") or "").lower()
-        nome = str(cli.get("nome") or "").lower()
+        nome_raw = str(cli.get("nome") or "")
+        nome = nome_raw.lower()
         if any(k in cat or k in nome for k in ("vip", "recorrente", "atacado", "desconto")):
             return "Recorrente"
-        if cli.get("id") in (2, 3, 4) or str(cli.get("telefone_celular") or "").strip():
+        cid = cli.get("id")
+        cid_s = str(cid).strip() if cid is not None and str(cid).strip() != "" else ""
+        nm_k = " ".join(nome.split())
+        dias_comp = 0
+        if freq_id is not None and cid_s and cid_s in freq_id:
+            dias_comp = max(dias_comp, int(freq_id[cid_s] or 0))
+        if freq_nm is not None and nm_k and nm_k in freq_nm:
+            dias_comp = max(dias_comp, int(freq_nm[nm_k] or 0))
+        if dias_comp >= max(1, int(min_dias or 3)):
             return "Frequente"
         return "Novo"
 
     @classmethod
-    def _cli_status(cls, cli: dict, idx: int) -> tuple[str, str, str]:
-        """Retorna (status, badge_bg, badge_fg) com paleta oficial #0B1B33 / #EAEFF8."""
+    def _cli_status(
+        cls,
+        cli: dict,
+        idx: int,
+        freq_id: dict | None = None,
+        freq_nm: dict | None = None,
+        min_dias: int = 3,
+        is_overdue: bool = False,
+    ) -> tuple[str, str, str]:
+        """Retorna (status, badge_bg, badge_fg) destacando inadimplentes em vermelho."""
         if not cli.get("ativo", True):
             return "Inativo", _C["danger_bg"], _C["danger"]
-        st = cls._cli_base_status(cli)
+        st = cls._cli_base_status(cli, freq_id=freq_id, freq_nm=freq_nm, min_dias=min_dias)
+        if is_overdue:
+            return st, "#FEE2E2", "#B91C1C"
         if st == "Recorrente":
             return st, _C["primary"], "#FFFFFF"
         if st == "Frequente":
             return st, _C["primary_hover"], "#FFFFFF"
         return "Novo", _C["group_active"], _C["primary"]
 
-    def _get_avatar(self, initials: str):
-        key = initials.upper()[:2]
+    def _get_avatar(self, initials: str, overdue: bool = False):
+        key = (initials.upper()[:2], bool(overdue))
         if key not in self._avatar_cache:
-            self._avatar_cache[key] = _make_avatar_img(key, size=76, bg_rgba=_hex_to_rgba(_C["primary"]), master=self)
+            bg_r = _hex_to_rgba("#DC2626" if overdue else _C["primary"])
+            self._avatar_cache[key] = _make_avatar_img(key[0], size=76, bg_rgba=bg_r, master=self)
         return self._avatar_cache[key]
 
     def _render_clientes_master_detail(self):
-        screen_bg = COLORS.get("bg_screen", "#F3F5F9")
+        screen_bg = COLORS.get("bg_screen", "#F6F4ED")
         wrap = tk.Frame(self._content_area, bg=screen_bg)
+        self._cached_clientes_wrap = wrap
         wrap.pack(fill="both", expand=True, padx=6, pady=4)
 
         # ── Card Esquerdo Flutuante: Busca + Pills + Lista em Canvas ─────────
@@ -1508,9 +2282,10 @@ class AreaAdminPage(ctk.CTkFrame):
             "scroll_top": 0.0,
             "last_cw": 0,
             "box_cache": {},
+            "overdue_flags": [],
         }
 
-        def _render_detail(cli: dict | None, status_info: tuple[str, str, str] | None):
+        def _render_detail(cli: dict | None, status_info: tuple[str, str, str] | None, is_overdue: bool = False):
             for ch in right_card.winfo_children():
                 ch.destroy()
 
@@ -1527,40 +2302,26 @@ class AreaAdminPage(ctk.CTkFrame):
             st_label, _, _ = status_info
             nome = str(cli.get("nome") or "Cliente sem nome").strip()
 
-            # 1. Cabeçalho do Perfil (empacotar avatar e botão à direita ANTES do meta_box para evitar corte!)
+            # 1. Cabeçalho do Perfil (linha superior: avatar + nome/badges; linha inferior: ações)
             prof_hdr = tk.Frame(right_card, bg="#FFFFFF")
-            prof_hdr.pack(side="top", fill="x", padx=32, pady=(28, 24))
+            prof_hdr.pack(side="top", fill="x", padx=32, pady=(24, 18))
 
-            tk.Label(prof_hdr, image=self._get_avatar(self._cli_initials(nome)), bg="#FFFFFF", bd=0).pack(side="left", padx=(0, 20))
+            prof_top = tk.Frame(prof_hdr, bg="#FFFFFF")
+            prof_top.pack(side="top", fill="x")
 
-            # Botão Editar Cadastro (borda 4x BOX + lápis outline + Segoe UI Variable FreeType)
-            _PillButton(
-                prof_hdr,
-                text="Editar Cadastro",
-                font=_get_font(10.5, "semibold"),
-                fg=_C["primary"],
-                bg_hex="#FFFFFF",
-                hover_hex=_C["hover"],
-                parent_bg="#FFFFFF",
-                border_hex="#B4C0D0",
-                radius=9,
-                height=40,
-                padx=18,
-                icon=self._ico_pencil_dark_pil,
-                command=lambda c=cli: self._open_cliente_editor(c),
-            ).pack(side="right", anchor="n", padx=(14, 0), pady=8)
+            tk.Label(prof_top, image=self._get_avatar(self._cli_initials(nome), overdue=is_overdue), bg="#FFFFFF", bd=0).pack(side="left", padx=(0, 20))
 
-            meta_box = tk.Frame(prof_hdr, bg="#FFFFFF")
+            meta_box = tk.Frame(prof_top, bg="#FFFFFF")
             meta_box.pack(side="left", fill="x", expand=True)
 
             lbl_prof_nome = _CrispText(
                 meta_box, text=nome, font=_get_font(16.5, "bold"),
-                fg=_C["primary"], bg="#FFFFFF", wraplength=360,
+                fg="#DC2626" if is_overdue else _C["primary"], bg="#FFFFFF", wraplength=420,
             )
             lbl_prof_nome.pack(anchor="w")
-            prof_hdr.bind(
+            prof_top.bind(
                 "<Configure>",
-                lambda e, lbl=lbl_prof_nome: lbl.set_style(wraplength=max(240, ((e.width - 300) // 30) * 30)),
+                lambda e, lbl=lbl_prof_nome: lbl.set_style(wraplength=max(220, ((e.width - 120) // 30) * 30)),
             )
 
             data_cad = str(cli.get("data_cadastro") or cli.get("criado_em") or "").strip()
@@ -1574,19 +2335,98 @@ class AreaAdminPage(ctk.CTkFrame):
                 fg=_C["muted"] if is_ativo else _C["danger"], bg="#FFFFFF",
             ).pack(anchor="w", pady=(4, 8))
 
+            pills_meta = tk.Frame(meta_box, bg="#FFFFFF")
+            pills_meta.pack(anchor="w")
+
             _PillButton(
-                meta_box,
+                pills_meta,
                 text=f"Cliente {st_label}" if is_ativo else "Cliente Desativado",
                 font=_get_font(9.5, "semibold"),
-                fg=_C["primary"] if is_ativo else _C["danger"],
-                bg_hex=_C["group_active"] if is_ativo else _C["danger_bg"],
-                hover_hex=_C["group_active"] if is_ativo else _C["danger_bg"],
+                fg="#B91C1C" if is_overdue else (_C["primary"] if is_ativo else _C["danger"]),
+                bg_hex="#FEE2E2" if is_overdue else (_C["group_active"] if is_ativo else _C["danger_bg"]),
+                hover_hex="#FEE2E2" if is_overdue else (_C["group_active"] if is_ativo else _C["danger_bg"]),
                 parent_bg="#FFFFFF",
                 radius=13,
                 height=26,
                 padx=14,
                 command=None,
-            ).pack(anchor="w")
+            ).pack(side="left")
+
+            if is_overdue and is_ativo:
+                _PillButton(
+                    pills_meta,
+                    text="Nota em atraso",
+                    font=_get_font(9.2, "bold"),
+                    fg="#FFFFFF",
+                    bg_hex="#DC2626",
+                    hover_hex="#DC2626",
+                    parent_bg="#FFFFFF",
+                    radius=13,
+                    height=26,
+                    padx=12,
+                    command=None,
+                ).pack(side="left", padx=(8, 0))
+
+            # Ações do Perfil alinhadas logo abaixo sem comprimir o cabeçalho
+            hdr_acts = tk.Frame(prof_hdr, bg="#FFFFFF")
+            hdr_acts.pack(side="top", fill="x", pady=(14, 0))
+
+            _PillButton(
+                hdr_acts,
+                text="Histórico",
+                font=_get_font(9.8, "semibold"),
+                fg=_C["primary"],
+                bg_hex="#FFFFFF",
+                hover_hex=_C["hover"],
+                parent_bg="#FFFFFF",
+                border_hex="#B4C0D0",
+                radius=9,
+                height=36,
+                padx=16,
+                icon=self._ico_history_dark_pil,
+                command=lambda c=cli: self.open_historico_cliente(
+                    {
+                        "id": c.get("id"),
+                        "nome": str(c.get("nome") or "Cliente").strip(),
+                        "cliente": c,
+                    },
+                    return_item="clientes",
+                ),
+            ).pack(side="left", padx=(0, 8))
+
+            _PillButton(
+                hdr_acts,
+                text="Editar Cadastro",
+                font=_get_font(9.8, "semibold"),
+                fg=_C["primary"],
+                bg_hex="#FFFFFF",
+                hover_hex=_C["hover"],
+                parent_bg="#FFFFFF",
+                border_hex="#B4C0D0",
+                radius=9,
+                height=36,
+                padx=16,
+                icon=self._ico_pencil_dark_pil,
+                command=lambda c=cli: self._open_cliente_editor(c),
+            ).pack(side="left")
+
+            is_def_cli = (cli.get("id") == 4) or (nome.upper() == "CONSUMIDOR FINAL - PADRÃO")
+            if not is_def_cli:
+                _PillButton(
+                    hdr_acts,
+                    text="Excluir",
+                    font=_get_font(9.8, "semibold"),
+                    fg="#DC2626",
+                    bg_hex="#FFFFFF",
+                    hover_hex="#FEF2F2",
+                    parent_bg="#FFFFFF",
+                    border_hex="#FCA5A5",
+                    radius=9,
+                    height=36,
+                    padx=15,
+                    icon=self._ico_trash_pil,
+                    command=lambda c=cli: self._delete_cliente(c),
+                ).pack(side="left", padx=(8, 0))
 
             tk.Frame(right_card, bg="#E2E8F0", height=1).pack(side="top", fill="x", padx=32)
 
@@ -1632,6 +2472,13 @@ class AreaAdminPage(ctk.CTkFrame):
             _field_block(grid1, 0, 2, "Email", email_val)
             _field_block(grid1, 1, 0, "Categoria", cat_val)
             _field_block(grid1, 1, 1, "Limite de Compras a Prazo", lim_val)
+            try:
+                from data.clientes_credito_db import resolve_cliente_prazo_atraso
+                pr_d, pr_t = resolve_cliente_prazo_atraso(cli)
+                pr_txt = f"{pr_d} {'dias úteis' if pr_t == 'uteis' else 'dias corridos'}"
+            except Exception:
+                pr_txt = "7 dias corridos"
+            _field_block(grid1, 1, 2, "Prazo da Nota (Atraso)", pr_txt)
 
             tk.Frame(right_card, bg="#E2E8F0", height=1).pack(side="top", fill="x", padx=32)
 
@@ -1667,29 +2514,30 @@ class AreaAdminPage(ctk.CTkFrame):
                 cw = 406
 
             if not filtered:
-                empty_img = _make_text_img("Nenhum cliente encontrado.", _get_font(11), _C["muted"], bg_hex="#FFFFFF", master=cv)
-                state["img_refs"].append(empty_img)
-                cv.create_image(cw // 2, 56, image=empty_img, anchor="center")
+                cv.create_text(cw // 2, 56, text="Nenhum cliente encontrado.", font=_get_font(11), fill=_C["muted"], anchor="center")
                 cv.configure(scrollregion=(0, 0, cw, 120))
                 return
 
             f_nome = _get_font(11, "semibold")
             f_sub = _get_font(9.5)
             f_badge = _get_font(9, "semibold")
-            pil_badge = _get_pil_font(f_badge)
-            pil_nome = _get_pil_font(f_nome)
-            d_m = ImageDraw.Draw(Image.new("RGBA", (4, 4)))
+            try:
+                meas_badge = tkfont.Font(font=f_badge, root=cv).measure
+                meas_nome = tkfont.Font(font=f_nome, root=cv).measure
+            except Exception:
+                meas_badge = lambda s: len(s) * 7
+                meas_nome = lambda s: len(s) * 8
 
             row_h = 72
             pad_x = 12
             card_w = max(180, cw - pad_x - 8)
             y = 4
 
-            for r_idx, (cli, st_info) in enumerate(filtered):
+            for r_idx, item_pack in enumerate(filtered):
+                cli, st_info, is_atr_row = item_pack
                 is_sel = (r_idx == self._cli_selected_idx)
                 is_hov = (r_idx == state["hover_idx"] and not is_sel)
                 st_label, b_bg, b_fg = st_info
-                row_bg = _C["group_active"] if is_sel else ("#F8FAFC" if is_hov else "#FFFFFF")
 
                 y1, y2 = y, y + row_h - 6
                 if is_sel:
@@ -1721,41 +2569,37 @@ class AreaAdminPage(ctk.CTkFrame):
                 else:
                     cv.create_line(pad_x + 8, y + row_h - 2, pad_x + card_w - 8, y + row_h - 2, fill="#EEF2F6", width=1)
 
-                # Badge completo (pílula + texto FreeType em 1 imagem sem ClearType fringe)
-                tb_b = d_m.textbbox((0, 0), st_label, font=pil_badge)
-                bw = int(max(44, (tb_b[2] - tb_b[0]) + 22))
+                # Badge completo (pílula 4x BOX + texto nativo nítido e centralizado opticamente)
+                tw_b = int(meas_badge(st_label))
+                bw = int(max(46, tw_b + 22))
                 bh = 24
                 bx = pad_x + card_w - 14 - bw
                 by = y1 + 12
-                bg_key = ("badge_full", st_label, bw, bh, b_bg, b_fg)
+                bg_key = ("badge_bg", bw, bh, b_bg)
                 b_img = state["box_cache"].get(bg_key)
                 if b_img is None:
-                    b_pil = _make_box_pil(bw, bh, 12, _hex_to_rgba(b_bg))
-                    ImageDraw.Draw(b_pil).text((bw / 2.0, bh / 2.0), st_label, font=pil_badge, fill=_hex_to_rgba(b_fg), anchor="mm")
-                    b_img = ImageTk.PhotoImage(b_pil, master=cv)
+                    b_img = _make_box_img(bw, bh, 12, _hex_to_rgba(b_bg), master=cv)
                     state["box_cache"][bg_key] = b_img
                 state["img_refs"].append(b_img)
                 cv.create_image(bx, by, image=b_img, anchor="nw")
+                cx_b = (bx + bw / 2.0 - 0.5) if (bw - tw_b) % 2 == 1 else (bx + bw / 2.0)
+                cv.create_text(cx_b, by + bh / 2.0 - 1.5, text=st_label, font=f_badge, fill=b_fg, anchor="center")
 
                 # Nome truncado dinamicamente conforme a largura disponível
                 nome_raw = str(cli.get("nome") or "Sem nome").strip()
                 max_nw = max(80, bx - (pad_x + 14) - 14)
                 nome_txt = nome_raw
-                if d_m.textlength(nome_txt, font=pil_nome) > max_nw:
-                    while len(nome_txt) > 3 and d_m.textlength(nome_txt.rstrip() + "...", font=pil_nome) > max_nw:
+                if meas_nome(nome_txt) > max_nw:
+                    while len(nome_txt) > 3 and meas_nome(nome_txt.rstrip() + "...") > max_nw:
                         nome_txt = nome_txt[:-1]
                     nome_txt = nome_txt.rstrip() + "..."
 
-                nome_fg = _C["primary"] if cli.get("ativo", True) else _C["muted"]
-                img_nome = _make_text_img(nome_txt, f_nome, nome_fg, bg_hex=row_bg, master=cv)
-                state["img_refs"].append(img_nome)
-                cv.create_image(pad_x + 14, y1 + 22, image=img_nome, anchor="w")
+                nome_fg = "#DC2626" if (is_atr_row and cli.get("ativo", True)) else (_C["primary"] if cli.get("ativo", True) else _C["muted"])
+                cv.create_text(pad_x + 14, y1 + 22, text=nome_txt, font=f_nome, fill=nome_fg, anchor="w")
 
                 phone = self._cli_phone(cli) or "Sem telefone"
                 loc = self._cli_location(cli) or str(cli.get("categoria") or "Padrão")
-                img_sub = _make_text_img(f"{phone}   {loc}", f_sub, _C["muted"], bg_hex=row_bg, master=cv)
-                state["img_refs"].append(img_sub)
-                cv.create_image(pad_x + 14, y1 + 45, image=img_sub, anchor="w")
+                cv.create_text(pad_x + 14, y1 + 45, text=f"{phone}   {loc}", font=f_sub, fill=_C["muted"], anchor="w")
 
                 state["row_hits"].append((pad_x, y1, pad_x + card_w, y2, r_idx))
                 y += row_h
@@ -1771,6 +2615,15 @@ class AreaAdminPage(ctk.CTkFrame):
             lim_flt = getattr(self, "_cli_limite_filter", "Todos")
             loc_flt = getattr(self, "_cli_local_filter", "Todos os bairros")
 
+            try:
+                from data.clientes_credito_db import get_clientes_em_atraso_keys, get_clientes_frequencia_map
+                atr_ids, atr_names = get_clientes_em_atraso_keys()
+                freq_id, freq_nm, comp_cfg = get_clientes_frequencia_map()
+                min_freq_d = int(comp_cfg.get("frequente_dias_min_semana") or 3)
+            except Exception:
+                atr_ids, atr_names = set(), set()
+                freq_id, freq_nm, min_freq_d = {}, {}, 3
+
             filtered = []
             for idx, cli in enumerate(all_cls):
                 is_ativo = bool(cli.get("ativo", True))
@@ -1779,8 +2632,13 @@ class AreaAdminPage(ctk.CTkFrame):
                 if status_flt == "Desativados" and is_ativo:
                     continue
 
-                st_info = self._cli_status(cli, idx)
-                base_st = self._cli_base_status(cli)
+                cid_cur = cli.get("id")
+                cid_s = str(cid_cur).strip() if cid_cur is not None and str(cid_cur).strip() != "" else ""
+                nm_k = " ".join(str(cli.get("nome") or "").strip().lower().split())
+                is_atr = bool(is_ativo and ((cid_s and cid_s in atr_ids) or (nm_k and nm_k in atr_names)))
+
+                st_info = self._cli_status(cli, idx, freq_id=freq_id, freq_nm=freq_nm, min_dias=min_freq_d, is_overdue=is_atr)
+                base_st = self._cli_base_status(cli, freq_id=freq_id, freq_nm=freq_nm, min_dias=min_freq_d)
                 if flt != "Todos":
                     if flt == "Frequentes":
                         if not is_ativo or base_st not in ("Recorrente", "Frequente"):
@@ -1825,7 +2683,7 @@ class AreaAdminPage(ctk.CTkFrame):
                     ]).lower()
                     if term not in hay:
                         continue
-                filtered.append((cli, st_info))
+                filtered.append((cli, st_info, is_atr))
 
             if self._cli_sort == "nome_asc":
                 filtered.sort(key=lambda pair: str(pair[0].get("nome", "")).lower())
@@ -1833,11 +2691,11 @@ class AreaAdminPage(ctk.CTkFrame):
             state["filtered"] = filtered
             if not filtered:
                 _draw_list_canvas()
-                _render_detail(None, None)
+                _render_detail(None, None, False)
                 return
 
             if self._cli_selected_id is not None:
-                for pos, (c_item, _) in enumerate(filtered):
+                for pos, (c_item, _, _) in enumerate(filtered):
                     if c_item.get("id") == self._cli_selected_id:
                         self._cli_selected_idx = pos
                         break
@@ -1847,8 +2705,8 @@ class AreaAdminPage(ctk.CTkFrame):
                 self._cli_selected_idx = 0
 
             _draw_list_canvas()
-            sel_cli, sel_st = filtered[self._cli_selected_idx]
-            _render_detail(sel_cli, sel_st)
+            sel_cli, sel_st, sel_atr = filtered[self._cli_selected_idx]
+            _render_detail(sel_cli, sel_st, sel_atr)
             if preserve_scroll and prev_top > 0:
                 cv.update_idletasks()
                 cv.yview_moveto(prev_top)
@@ -1976,6 +2834,16 @@ class AreaAdminPage(ctk.CTkFrame):
             pill_btns[fname] = b
 
         def _close_filter_panel():
+            fp = getattr(self, "_cli_filter_panel", None)
+            if fp is not None:
+                bind_id = getattr(fp, "_outside_bind_id", None)
+                top_w = getattr(fp, "_top_win", None)
+                if bind_id and top_w is not None:
+                    try:
+                        if top_w.winfo_exists():
+                            top_w.unbind("<Button-1>", bind_id)
+                    except Exception:
+                        pass
             for attr in ("_cli_dropdown_panel", "_cli_filter_panel"):
                 w = getattr(self, attr, None)
                 setattr(self, attr, None)
@@ -1994,6 +2862,10 @@ class AreaAdminPage(ctk.CTkFrame):
             all_cls = list(get_all_clientes())
             cat_opts = ["Todos", "Recorrente", "Frequente", "Novo"]
             seen_lower = {c.lower() for c in cat_opts}
+            for c_name in get_cliente_categorias(force_reload=True):
+                if c_name and c_name.lower() not in seen_lower:
+                    seen_lower.add(c_name.lower())
+                    cat_opts.append(c_name)
             for cl in all_cls:
                 c_name = str(cl.get("categoria") or "").strip()
                 if c_name and c_name.lower() not in seen_lower:
@@ -2018,18 +2890,21 @@ class AreaAdminPage(ctk.CTkFrame):
             if draft["loc"] not in loc_opts:
                 draft["loc"] = "Todos os bairros"
 
+            top_win = self.winfo_toplevel()
+            top_win.update_idletasks()
             top_search.update_idletasks()
-            px = max(12, top_search.winfo_x() or 16)
-            py = (top_search.winfo_y() + top_search.winfo_height() + 8) if top_search.winfo_height() > 10 else 64
+            px = max(12, top_search.winfo_rootx())
+            py = top_search.winfo_rooty() + (top_search.winfo_height() or 40) + 8
             pw = max(340, top_search.winfo_width() or 380)
 
-            sh_l, sh_r, sh_t, sh_b = 6, 6, 3, 9
-            outer_w = pw + sh_l + sh_r
-            panel_shell = tk.Canvas(left_card, width=outer_w, height=340, bg="#FFFFFF", bd=0, highlightthickness=0)
+            panel_shell, panel_cv, p_bg_id, p_sh_mgr = _create_layered_popover(
+                top_win, pw, 340, radius=12, border_hex="#CBD5E1", border_px=1.25,
+            )
+            panel_shell._top_win = top_win
             self._cli_filter_panel = panel_shell
 
-            panel = tk.Frame(panel_shell, bg="#FFFFFF", bd=0, highlightthickness=0)
-            panel_win = panel_shell.create_window(sh_l + 2, sh_t + 6, window=panel, anchor="nw", width=pw - 4)
+            panel = tk.Frame(panel_cv, bg="#FFFFFF", bd=0, highlightthickness=0)
+            panel_win = panel_cv.create_window(2, 6, window=panel, anchor="nw", width=pw - 4)
 
             # Cabeçalho do filtro
             fhdr = tk.Frame(panel, bg="#FFFFFF")
@@ -2218,17 +3093,15 @@ class AreaAdminPage(ctk.CTkFrame):
                 b_px = 1.4 if dd_open else 1.2
                 sel_cv.delete("all")
                 img = _make_box_img(sw, 38, 9, (255, 255, 255, 255), b_rgba, border_px=b_px, master=sel_cv)
-                txt_img = _make_text_img(
-                    draft["loc"],
-                    _get_font(10, "semibold" if draft["loc"] != "Todos os bairros" else "normal"),
-                    _C["primary"] if draft["loc"] != "Todos os bairros" else _C["text"],
-                    bg_hex="#FFFFFF",
-                    master=sel_cv,
-                )
                 sel_ref[0] = img
-                sel_ref[1] = txt_img
                 sel_cv.create_image(0, 0, image=img, anchor="nw")
-                sel_cv.create_image(14, 19, image=txt_img, anchor="w")
+                sel_cv.create_text(
+                    14, 18.5,
+                    text=draft["loc"],
+                    font=_get_font(10, "semibold" if draft["loc"] != "Todos os bairros" else "normal"),
+                    fill=_C["primary"] if draft["loc"] != "Todos os bairros" else _C["text"],
+                    anchor="w",
+                )
                 sel_cv.create_image(sw - 18, 19, image=self._ico_caret_up if dd_open else self._ico_caret_down, anchor="center")
 
             def _close_loc_dropdown():
@@ -2249,31 +3122,24 @@ class AreaAdminPage(ctk.CTkFrame):
                     _close_loc_dropdown()
                     return
                 sel_cv.update_idletasks()
-                left_card.update_idletasks()
                 dd_w = max(240, sel_cv.winfo_width() or (pw - 34))
-                sx = sel_cv.winfo_rootx() - left_card.winfo_rootx()
-                sy = sel_cv.winfo_rooty() - left_card.winfo_rooty()
+                sx = sel_cv.winfo_rootx()
+                sy = sel_cv.winfo_rooty()
 
-                d_sh_x, d_sh_t, d_sh_b = 5, 3, 8
                 pad_v = 6
                 row_h = 34
                 max_list_h = min(190, len(loc_opts) * row_h)
                 box_h = max_list_h + 2 * pad_v
 
-                dd_shell = tk.Canvas(left_card, bg="#FFFFFF", bd=0, highlightthickness=0)
-                self._cli_dropdown_panel = dd_shell
-                dd_bg_img, d_outer_w, d_outer_h = _make_popover_box_img(
-                    dd_w, box_h, radius=10, border_hex="#CBD5E1", border_px=1.25,
-                    sh_x=d_sh_x, sh_t=d_sh_t, sh_b=d_sh_b, alpha=22, master=dd_shell,
+                dd_shell, dd_cv_wrap, d_bg_id, d_sh_mgr = _create_layered_popover(
+                    panel_shell, dd_w, box_h, radius=10, border_hex="#CBD5E1", border_px=1.25,
                 )
-                dd_shell._bg_img = dd_bg_img
-                dd_shell.configure(width=d_outer_w, height=d_outer_h)
-                dd_shell.create_image(0, 0, image=dd_bg_img, anchor="nw")
+                self._cli_dropdown_panel = dd_shell
 
                 need_scroll = len(loc_opts) * row_h > max_list_h
                 inner_w = dd_w - 4
-                dd_body = tk.Frame(dd_shell, bg="#FFFFFF", bd=0, highlightthickness=0)
-                dd_shell.create_window(d_sh_x + 2, d_sh_t + pad_v, window=dd_body, anchor="nw", width=inner_w, height=max_list_h)
+                dd_body = tk.Frame(dd_cv_wrap, bg="#FFFFFF", bd=0, highlightthickness=0)
+                dd_cv_wrap.create_window(2, pad_v, window=dd_body, anchor="nw", width=inner_w, height=max_list_h)
 
                 dd_cv = tk.Canvas(dd_body, bg="#FFFFFF", bd=0, highlightthickness=0)
                 dd_cv.pack(side="left", fill="both", expand=True)
@@ -2309,9 +3175,7 @@ class AreaAdminPage(ctk.CTkFrame):
                         else:
                             fg_c, wt = _C["text"], "normal"
 
-                        t_img = _make_text_img(val, _get_font(10, wt), fg_c, bg_hex=None, master=rcv)
-                        st["refs"].append(t_img)
-                        rcv.create_image(15, row_h // 2, image=t_img, anchor="w")
+                        rcv.create_text(15, row_h / 2.0 - 1.0, text=val, font=_get_font(10, wt), fill=fg_c, anchor="w")
                         if cur:
                             rcv.create_image(cv_w - 18, row_h // 2, image=self._ico_check, anchor="center")
 
@@ -2341,10 +3205,13 @@ class AreaAdminPage(ctk.CTkFrame):
                 if need_scroll:
                     dd_cv.bind("<MouseWheel>", lambda e: dd_cv.yview_scroll(-1 * (e.delta // 120), "units"))
 
-                card_h = left_card.winfo_height() or 600
-                dy = (sy + 42 - d_sh_t) if (sy + 42 + box_h <= card_h - 10) else max(8, sy - box_h - 4 - d_sh_t)
-                dd_shell.place(x=sx - d_sh_x, y=dy, width=d_outer_w, height=d_outer_h)
-                tk.Misc.lift(dd_shell)
+                scr_h = self.winfo_screenheight()
+                dy = (sy + 42) if (sy + 42 + box_h <= scr_h - 12) else max(8, sy - box_h - 4)
+                _place_layered_popover(
+                    dd_shell, dd_cv_wrap, d_bg_id, d_sh_mgr, sx, dy, dd_w, box_h,
+                    radius=10, border_hex="#CBD5E1", border_px=1.25,
+                )
+                dd_shell.bind("<Escape>", lambda _e: _close_loc_dropdown())
                 _draw_loc_select()
 
             sel_cv.bind("<Configure>", _draw_loc_select)
@@ -2412,17 +3279,36 @@ class AreaAdminPage(ctk.CTkFrame):
             panel.update_idletasks()
             panel_h = panel.winfo_reqheight()
             box_h = panel_h + 12
-            box_bg, outer_w2, outer_h = _make_popover_box_img(
-                pw, box_h, radius=12, border_hex="#CBD5E1", border_px=1.25,
-                sh_x=sh_l, sh_t=sh_t, sh_b=sh_b, alpha=24, master=panel_shell,
+            scr_w = self.winfo_screenwidth()
+            scr_h = self.winfo_screenheight()
+            px_s = min(max(8, px), max(8, scr_w - pw - 12))
+            py_s = py if (py + box_h <= scr_h - 12) else max(8, top_search.winfo_rooty() - box_h - 6)
+            panel_cv.itemconfig(panel_win, width=pw - 4, height=panel_h)
+            _place_layered_popover(
+                panel_shell, panel_cv, p_bg_id, p_sh_mgr, px_s, py_s, pw, box_h,
+                radius=12, border_hex="#CBD5E1", border_px=1.25,
             )
-            panel_shell.configure(width=outer_w2, height=outer_h)
-            panel_shell.itemconfig(panel_win, width=pw - 4, height=panel_h)
-            panel_shell._bg_img = box_bg  # manter referência viva no widget!
-            bg_id = panel_shell.create_image(0, 0, image=box_bg, anchor="nw")
-            panel_shell.tag_lower(bg_id)
-            panel_shell.place(x=px - sh_l, y=py - sh_t, width=outer_w2, height=outer_h)
-            tk.Misc.lift(panel_shell)
+
+            def _outside_filter(ev):
+                if getattr(self, "_cli_filter_panel", None) is None or not panel_shell.winfo_exists():
+                    return
+                try:
+                    x1, y1 = panel_shell.winfo_rootx(), panel_shell.winfo_rooty()
+                    in_p = (x1 <= ev.x_root <= x1 + panel_shell.winfo_width() and y1 <= ev.y_root <= y1 + panel_shell.winfo_height())
+                    in_dd = False
+                    dd_p = getattr(self, "_cli_dropdown_panel", None)
+                    if dd_p is not None and dd_p.winfo_exists():
+                        dx1, dy1 = dd_p.winfo_rootx(), dd_p.winfo_rooty()
+                        in_dd = (dx1 <= ev.x_root <= dx1 + dd_p.winfo_width() and dy1 <= ev.y_root <= dy1 + dd_p.winfo_height())
+                    bx1, by1 = btn_sort.winfo_rootx(), btn_sort.winfo_rooty()
+                    in_btn = (bx1 <= ev.x_root <= bx1 + btn_sort.winfo_width() and by1 <= ev.y_root <= by1 + btn_sort.winfo_height())
+                    if not (in_p or in_dd or in_btn):
+                        _close_filter_panel()
+                except Exception:
+                    _close_filter_panel()
+
+            panel_shell.bind("<Escape>", lambda _e: _close_filter_panel())
+            panel_shell.after_idle(lambda: setattr(panel_shell, "_outside_bind_id", top_win.bind("<Button-1>", _outside_filter, add="+")) if panel_shell.winfo_exists() else None)
             _update_filter_trigger()
             _draw_loc_select()
 
@@ -2470,9 +3356,18 @@ class AreaAdminPage(ctk.CTkFrame):
             self._cli_selected_idx = 0
             _refresh_list()
 
+        def _reset_search():
+            if not is_ph[0]:
+                is_ph[0] = True
+                ent.configure(fg="#94A3B8")
+                sv.set(PH_TEXT)
+            self._search_term = ""
+
         ent.bind("<FocusIn>", _on_focus_in)
         ent.bind("<FocusOut>", _on_focus_out)
         sv.trace_add("write", _on_search_change)
+        wrap._refresh_clientes_fn = _refresh_list
+        wrap._reset_search_fn = _reset_search
 
         _refresh_list()
 
@@ -2481,15 +3376,38 @@ class AreaAdminPage(ctk.CTkFrame):
     def _on_new_clicked(self):
         iid = self._active_item
         if iid == "produtos":
-            self._open_produto_modal(None)
+            if getattr(self, "_produtos_view", None) is not None:
+                self._produtos_view.open_produto_modal(None)
+            else:
+                self._open_produto_modal(None)
         elif iid == "categorias":
             self._open_categoria_modal(None)
-        elif iid == "cupons":
-            self._open_cupom_modal(None)
+        elif iid == "cupons" and getattr(self, "_cupons_view", None) is not None:
+            self._cupons_view.open_cupom_modal(None)
+        elif iid == "compras" and getattr(self, "_compras_view", None) is not None:
+            self._compras_view.open_nova_compra_modal(None)
+        elif iid == "insumos_cadastrados" and getattr(self, "_insumos_view", None) is not None:
+            self._insumos_view.open_insumo_modal(None)
         elif iid == "clientes":
             self._open_cliente_editor(None)
         elif iid == "resumo_clientes" and getattr(self, "_resumo_view", None) is not None:
             self._resumo_view.open_pagamento_modal(None)
+        elif iid == "historico_cliente" and getattr(self, "_historico_view", None) is not None:
+            self._historico_view.open_pagamento_modal()
+        elif iid == "extrato_pagamentos" and getattr(self, "_extrato_view", None) is not None:
+            self._extrato_view.export_csv()
+        elif iid == "relatorios" and getattr(self, "_relatorios_view", None) is not None:
+            self._relatorios_view.export_csv()
+        elif iid == "financas" and getattr(self, "_financas_view", None) is not None:
+            self._financas_view.open_lancamento_modal()
+        elif iid == "usuarios" and getattr(self, "_usuarios_view", None) is not None:
+            if not self._usuarios_view.is_form_open():
+                self._usuarios_view.open_user_form(None)
+        elif iid == "pdvs" and getattr(self, "_pdvs_view", None) is not None:
+            if not self._pdvs_view.is_form_open():
+                self._pdvs_view.open_pdv_form(None)
+        elif iid == "historico_login" and getattr(self, "_historico_login_view", None) is not None:
+            self._historico_login_view.export_csv()
 
     def _open_cliente_editor(self, cliente: dict = None):
         if self._app and hasattr(self._app, "open_cliente_cadastro"):
@@ -2509,7 +3427,6 @@ class AreaAdminPage(ctk.CTkFrame):
         except Exception:
             pass
         scrim.geometry(f"{rw}x{rh}+{rx}+{ry}")
-        scrim.attributes("-topmost", True)
         _set_win32_owner(scrim, top)
 
         dlg = tk.Toplevel(top)
@@ -2518,12 +3435,37 @@ class AreaAdminPage(ctk.CTkFrame):
         x = rx + (rw - width) // 2
         y = ry + (rh - height) // 2
         dlg.geometry(f"{width}x{height}+{x}+{y}")
-        dlg.attributes("-topmost", True)
         _set_win32_owner(dlg, top)
+        scrim.lift(top)
+        dlg.lift(scrim)
+        dlg.focus_force()
 
         self._active_modal = dlg
         self._active_scrim = scrim
-        scrim.bind("<Button-1>", lambda _: self.close_active_popups())
+
+        def _on_scrim_click(_=None):
+            self.close_active_popups()
+            _bring_window_front(top)
+
+        def _on_dlg_click(event=None):
+            try:
+                had_focus = top.focus_displayof() is not None
+                top.lift()
+                if scrim.winfo_exists():
+                    scrim.lift(top)
+                    dlg.lift(scrim)
+                else:
+                    dlg.lift(top)
+                if not had_focus:
+                    _bring_window_front(dlg)
+                    w = getattr(event, "widget", None)
+                    if w is not None and isinstance(w, tk.Entry):
+                        dlg.after_idle(lambda ew=w: ew.focus_set() if ew.winfo_exists() else None)
+            except Exception:
+                pass
+
+        scrim.bind("<Button-1>", _on_scrim_click)
+        dlg.bind("<Button-1>", _on_dlg_click, add="+")
 
         border = tk.Frame(dlg, bg="#CBD5E1")
         border.pack(fill="both", expand=True)
@@ -2534,9 +3476,8 @@ class AreaAdminPage(ctk.CTkFrame):
         hdr.pack(side="top", fill="x")
         hdr.pack_propagate(False)
         tk.Label(hdr, text=title, font=_get_font(12, "semibold"), fg=_C["primary"], bg="#FFFFFF", bd=0).pack(side="left", padx=18)
-        btn_x = tk.Label(hdr, text="✕", font=_get_font(12), fg=_C["muted"], bg="#FFFFFF", cursor="hand2", padx=16)
-        btn_x.pack(side="right", fill="y")
-        btn_x.bind("<Button-1>", lambda _: self.close_active_popups())
+        btn_x = _make_close_btn(hdr, lambda: (self.close_active_popups(), _bring_window_front(top)), bg_hex="#FFFFFF", size=30)
+        btn_x.pack(side="right", padx=12, pady=8)
         tk.Frame(inner, bg=_C["divider"], height=1).pack(side="top", fill="x")
 
         body = tk.Frame(inner, bg="#FFFFFF", padx=20, pady=14)
@@ -2669,6 +3610,41 @@ class AreaAdminPage(ctk.CTkFrame):
         self._add_modal_footer_buttons(footer, _save)
         ent0.focus_set()
 
+    def _delete_cliente(self, cli: dict):
+        if not isinstance(cli, dict):
+            return
+        cid = cli.get("id")
+        nome = str(cli.get("nome") or "Cliente").strip()
+        if cid == 4 or nome.upper() == "CONSUMIDOR FINAL - PADRÃO":
+            return
+
+        def _do_del():
+            if delete_cliente(cid):
+                if getattr(self, "_cli_selected_id", None) == cid:
+                    self._cli_selected_id = None
+                if self._app and hasattr(self._app, "_on_cliente_deleted"):
+                    self._app._on_cliente_deleted(cid)
+                elif self._active_item == "clientes":
+                    self.refresh_data()
+                if self._app and hasattr(self._app, "show_toast"):
+                    self._app.show_toast(f"Cliente '{nome}' excluído!")
+
+        from pages.insumos_cadastrados import show_confirm_dialog
+
+        show_confirm_dialog(
+            self,
+            self,
+            f"Deseja excluir o cliente '{nome}' do cadastro?",
+            _do_del,
+            title="Excluir cliente cadastrado?",
+            card_title=nome,
+            card_badge=str(cli.get("categoria") or "Padrão"),
+            card_meta_left=str(cli.get("cpf") or cli.get("telefone_celular") or "Sem identificação"),
+            card_meta_right="Ação permanente",
+            cancel_label="CANCELAR (ESC)",
+            confirm_label="EXCLUIR",
+        )
+
     def _delete_cupom(self, cupom: dict):
         if messagebox.askyesno("Excluir cupom", f"Deseja excluir o cupom '{cupom.get('codigo')}'?"):
             delete_cupom(cupom.get("id"))
@@ -2691,9 +3667,116 @@ class AreaAdminPage(ctk.CTkFrame):
                     closed = True
             except Exception:
                 pass
+        if getattr(self, "_historico_view", None) is not None:
+            try:
+                if self._historico_view.close_active_popups():
+                    closed = True
+            except Exception:
+                pass
+        if getattr(self, "_extrato_view", None) is not None:
+            try:
+                if self._extrato_view.close_active_popups():
+                    closed = True
+            except Exception:
+                pass
+        if getattr(self, "_relatorios_view", None) is not None:
+            try:
+                if self._relatorios_view.close_active_popups():
+                    closed = True
+            except Exception:
+                pass
+        if getattr(self, "_financas_view", None) is not None:
+            try:
+                if self._financas_view.close_active_popups():
+                    closed = True
+            except Exception:
+                pass
+        if getattr(self, "_produtos_view", None) is not None:
+            try:
+                if self._produtos_view.close_active_popups():
+                    closed = True
+            except Exception:
+                pass
+        if getattr(self, "_compras_view", None) is not None:
+            try:
+                if self._compras_view.close_active_popups():
+                    closed = True
+            except Exception:
+                pass
+        if getattr(self, "_insumos_view", None) is not None:
+            try:
+                if self._insumos_view.close_active_popups():
+                    closed = True
+            except Exception:
+                pass
+        if getattr(self, "_hdr_cupom_sel", None) is not None:
+            try:
+                self._hdr_cupom_sel.close_popup()
+            except Exception:
+                pass
+        if getattr(self, "_cupons_view", None) is not None:
+            try:
+                if self._cupons_view.close_active_popups():
+                    closed = True
+            except Exception:
+                pass
+        if getattr(self, "_usuarios_view", None) is not None:
+            try:
+                if self._usuarios_view.close_active_popups():
+                    closed = True
+            except Exception:
+                pass
+        if getattr(self, "_pdvs_view", None) is not None:
+            try:
+                if self._pdvs_view.close_active_popups():
+                    closed = True
+            except Exception:
+                pass
+        if getattr(self, "_historico_login_view", None) is not None:
+            try:
+                if self._historico_login_view.close_active_popups():
+                    closed = True
+            except Exception:
+                pass
         if hasattr(self, "_cli_filter_btn_sync"):
             try:
                 self._cli_filter_btn_sync()
             except Exception:
                 pass
         return closed
+
+    def handle_key(self, combo: str, keysym: str, event=None) -> str:
+        from data.atalhos_db import get_shortcut_keys, normalize_key_combo
+        if combo == "F2" or combo == normalize_key_combo(get_shortcut_keys("admin_novo")):
+            if self._active_item == "usuarios" and getattr(self, "_usuarios_view", None) is not None and self._usuarios_view.is_form_open():
+                if self._usuarios_view._form_view is not None:
+                    self._usuarios_view._form_view._on_save()
+                return "break"
+            if self._active_item == "pdvs" and getattr(self, "_pdvs_view", None) is not None and self._pdvs_view.is_form_open():
+                if self._pdvs_view._form_view is not None:
+                    self._pdvs_view._form_view._on_save()
+                return "break"
+            self._on_new_clicked()
+            return "break"
+        if combo in ("CTRL+F", "F3") or combo == normalize_key_combo(get_shortcut_keys("admin_buscar")):
+            ent = getattr(self, "_hdr_prod_search_ent", None)
+            if ent is not None and ent.winfo_exists() and ent.winfo_viewable():
+                ent.focus_set()
+                ent.select_range(0, "end")
+                return "break"
+            for v_attr in ("_relatorios_view", "_financas_view", "_resumo_view", "_extrato_view", "_cupons_view", "_compras_view", "_usuarios_view", "_pdvs_view", "_historico_login_view"):
+                v_obj = getattr(self, v_attr, None)
+                if v_obj is not None:
+                    for attr in ("_search_entry", "search_entry", "_entry_search"):
+                        w = getattr(v_obj, attr, None)
+                        if w is not None and w.winfo_exists() and w.winfo_viewable():
+                            w.focus_set()
+                            w.select_range(0, "end")
+                            return "break"
+            for attr in ("_search_entry", "search_entry", "_entry_search", "_cli_search_ent"):
+                w = getattr(self, attr, None)
+                if w is not None and w.winfo_exists() and w.winfo_viewable():
+                    w.focus_set()
+                    w.select_range(0, "end")
+                    return "break"
+        return ""

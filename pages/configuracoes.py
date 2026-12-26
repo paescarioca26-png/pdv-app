@@ -20,14 +20,21 @@ from PIL import Image, ImageDraw, ImageTk
 
 from data.sistema_config_db import (
     FAVORITOS_OPTIONS,
+    get_complemento_config,
     get_default_sistema_config,
+    get_empresa_config,
     load_sistema_config as _load_sistema_config,
+    save_complemento_config,
+    save_empresa_config,
     save_sistema_config as _save_sistema_config,
 )
 from pages.cliente_cadastro import _DropdownPopup, _make_dropdown_caret_icon
+from components.page_header import HEADER_STYLE, get_header_font, StandardBackButton
 
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+from config import get_data_dir
+
+DATA_DIR = get_data_dir()
 ICONS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "icons")
 ABERTURA_FILE = os.path.join(DATA_DIR, "abertura_caixa.json")
 
@@ -217,6 +224,45 @@ def _make_storefront_icon(size=(44, 38), master=None):
         d.rectangle([int(ax1 + i * sw), ay1, int(ax1 + (i + 1) * sw), ay2], fill=col)
     d.rectangle([ax1, ay1, ax2, ay2], outline=(100, 116, 139, 200), width=int(0.9 * scale))
 
+    return ImageTk.PhotoImage(im.resize(size, Image.Resampling.LANCZOS), master=master)
+
+
+def _make_store_form_icon(size=(20, 20), color=(71, 85, 105, 255), master=None):
+    scale = 8
+    w, h = size[0] * scale, size[1] * scale
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    lw = int(1.5 * scale)
+    d.rounded_rectangle([int(w * 0.14), int(h * 0.18), int(w * 0.86), int(h * 0.84)], radius=int(2.2 * scale), outline=color, width=lw)
+    d.line([(int(w * 0.14), int(h * 0.38)), (int(w * 0.86), int(h * 0.38))], fill=color, width=lw)
+    d.rectangle([int(w * 0.28), int(h * 0.54), int(w * 0.48), int(h * 0.84)], fill=color)
+    return ImageTk.PhotoImage(im.resize(size, Image.Resampling.LANCZOS), master=master)
+
+
+def _make_complemento_icon(size=(20, 20), color=(71, 85, 105, 255), master=None):
+    scale = 8
+    w, h = size[0] * scale, size[1] * scale
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    lw = int(1.55 * scale)
+    for idx_y, kx in ((0.28, 0.64), (0.52, 0.36), (0.76, 0.58)):
+        yy = int(h * idx_y)
+        d.line([(int(w * 0.14), yy), (int(w * 0.86), yy)], fill=color, width=lw)
+        r = int(2.2 * scale)
+        cx = int(w * kx)
+        d.ellipse([cx - r, yy - r, cx + r, yy + r], fill=(255, 255, 255, 255), outline=color, width=lw)
+    return ImageTk.PhotoImage(im.resize(size, Image.Resampling.LANCZOS), master=master)
+
+
+def _make_cloud_icon(size=(20, 20), color=(71, 85, 105, 255), master=None):
+    scale = 8
+    w, h = size[0] * scale, size[1] * scale
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse([int(w * 0.12), int(h * 0.40), int(w * 0.48), int(h * 0.76)], fill=color)
+    d.ellipse([int(w * 0.28), int(h * 0.22), int(w * 0.68), int(h * 0.64)], fill=color)
+    d.ellipse([int(w * 0.52), int(h * 0.38), int(w * 0.88), int(h * 0.76)], fill=color)
+    d.rectangle([int(w * 0.28), int(h * 0.52), int(w * 0.72), int(h * 0.76)], fill=color)
     return ImageTk.PhotoImage(im.resize(size, Image.Resampling.LANCZOS), master=master)
 
 
@@ -446,9 +492,12 @@ class ConfiguracoesPage(ctk.CTkFrame):
     """Tela de Configurações do Sistema fiel ao ConnectPlug."""
 
     _TABS = [
-        ("sessao",    "Informações da Sessão"),
-        ("touch",     "Touch Screen"),
-        ("favoritos", "Favoritos Tela Inicial"),
+        ("sessao",      "Informações da Sessão"),
+        ("empresa",     "Dados da Empresa"),
+        ("complemento", "Complemento"),
+        ("nuvem",       "Banco & Sincronização"),
+        ("touch",       "Touch Screen"),
+        ("favoritos",   "Favoritos Tela Inicial"),
     ]
 
     def __init__(self, parent, navigate_callback=None, app=None, **kw):
@@ -474,14 +523,20 @@ class ConfiguracoesPage(ctk.CTkFrame):
                 pass
 
         self._tab_icons = {
-            "sessao":    _make_info_icon((20, 20), color=(71, 85, 105, 255), master=self),
-            "touch":     _make_touch_icon((20, 20), color=(71, 85, 105, 255), master=self),
-            "favoritos": _make_star_icon((20, 20), color=(71, 85, 105, 255), master=self),
+            "sessao":      _make_info_icon((20, 20), color=(71, 85, 105, 255), master=self),
+            "empresa":     _make_store_form_icon((20, 20), color=(71, 85, 105, 255), master=self),
+            "complemento": _make_complemento_icon((20, 20), color=(71, 85, 105, 255), master=self),
+            "nuvem":       _make_cloud_icon((20, 20), color=(71, 85, 105, 255), master=self),
+            "touch":       _make_touch_icon((20, 20), color=(71, 85, 105, 255), master=self),
+            "favoritos":   _make_star_icon((20, 20), color=(71, 85, 105, 255), master=self),
         }
         self._tab_icons_active = {
-            "sessao":    _make_info_icon((20, 20), color=(25, 118, 210, 255), master=self),
-            "touch":     _make_touch_icon((20, 20), color=(25, 118, 210, 255), master=self),
-            "favoritos": _make_star_icon((20, 20), color=(25, 118, 210, 255), master=self),
+            "sessao":      _make_info_icon((20, 20), color=(25, 118, 210, 255), master=self),
+            "empresa":     _make_store_form_icon((20, 20), color=(25, 118, 210, 255), master=self),
+            "complemento": _make_complemento_icon((20, 20), color=(25, 118, 210, 255), master=self),
+            "nuvem":       _make_cloud_icon((20, 20), color=(25, 118, 210, 255), master=self),
+            "touch":       _make_touch_icon((20, 20), color=(25, 118, 210, 255), master=self),
+            "favoritos":   _make_star_icon((20, 20), color=(25, 118, 210, 255), master=self),
         }
         self._ico_store = _make_storefront_icon((44, 38), master=self)
 
@@ -498,35 +553,15 @@ class ConfiguracoesPage(ctk.CTkFrame):
         self._right_col = tk.Frame(self, bg=_C["bg"])
         self._right_col.pack(side="left", fill="both", expand=True)
 
-        # Topo esquerdo: ‹ VOLTAR (SHIFT + ESC)
-        voltar_wrap = tk.Frame(self._left_col, bg=_C["bg"], height=54)
+        # Topo esquerdo: < VOLTAR (SHIFT + ESC) padrão
+        voltar_wrap = tk.Frame(self._left_col, bg=HEADER_STYLE["bg"], height=HEADER_STYLE["height"])
         voltar_wrap.pack(side="top", fill="x")
         voltar_wrap.pack_propagate(False)
 
-        self.btn_voltar = tk.Frame(voltar_wrap, bg=_C["bg"], cursor="hand2")
+        self.btn_voltar = StandardBackButton(voltar_wrap, command=self._on_voltar, width=232, show_divider=False)
         self.btn_voltar.pack(fill="both", expand=True)
 
-        if self._ico_chevron:
-            lbl_arr = tk.Label(self.btn_voltar, image=self._ico_chevron, bg=_C["bg"], bd=0)
-        else:
-            lbl_arr = tk.Label(self.btn_voltar, text="‹", font=_get_font(14, "bold"), fg=_C["blue"], bg=_C["bg"], bd=0)
-        lbl_arr.pack(side="left", padx=(16, 10))
-
-        txt_box = tk.Frame(self.btn_voltar, bg=_C["bg"])
-        txt_box.pack(side="left")
-
-        lbl_v = tk.Label(txt_box, text="VOLTAR", font=_get_font(10), fg="#334155", bg=_C["bg"], bd=0, anchor="w")
-        lbl_v.pack(anchor="w")
-
-        lbl_sc = tk.Label(txt_box, text="(SHIFT + ESC)", font=_get_font(8), fg=_C["muted_fg"], bg=_C["bg"], bd=0, anchor="w")
-        lbl_sc.pack(anchor="w")
-
-        for w in (self.btn_voltar, lbl_arr, txt_box, lbl_v, lbl_sc):
-            w.bind("<Button-1>", lambda _: self._on_voltar())
-            w.bind("<Enter>", lambda _: [x.configure(bg=_C["nav_hover"]) for x in (self.btn_voltar, lbl_arr, txt_box, lbl_v, lbl_sc)])
-            w.bind("<Leave>", lambda _: [x.configure(bg=_C["bg"]) for x in (self.btn_voltar, lbl_arr, txt_box, lbl_v, lbl_sc)])
-
-        tk.Frame(self._left_col, bg=_C["divider"], height=1).pack(side="top", fill="x")
+        tk.Frame(self._left_col, bg=HEADER_STYLE["divider"], height=1).pack(side="top", fill="x")
 
         # Itens do menu lateral
         self._nav_items = {}
@@ -567,22 +602,22 @@ class ConfiguracoesPage(ctk.CTkFrame):
                 w.bind("<Leave>", _leave)
 
         # Topo direito: Título da seção
-        hdr = tk.Frame(self._right_col, bg=_C["bg"], height=54)
+        hdr = tk.Frame(self._right_col, bg=HEADER_STYLE["bg"], height=HEADER_STYLE["height"])
         hdr.pack(side="top", fill="x")
         hdr.pack_propagate(False)
 
         self._lbl_section_title = tk.Label(
             hdr,
             text="Informações da Sessão",
-            font=_get_font(13.5),
-            fg=_C["title_fg"],
-            bg=_C["bg"],
+            font=get_header_font(15, "bold"),
+            fg=HEADER_STYLE["title_fg"],
+            bg=HEADER_STYLE["bg"],
             anchor="w",
             bd=0,
         )
         self._lbl_section_title.pack(side="left", padx=20)
 
-        tk.Frame(self._right_col, bg=_C["divider"], height=1).pack(side="top", fill="x")
+        tk.Frame(self._right_col, bg=HEADER_STYLE["divider"], height=1).pack(side="top", fill="x")
 
         # Área dinâmica de conteúdo
         self._content_area = tk.Frame(self._right_col, bg=_C["bg"])
@@ -613,6 +648,12 @@ class ConfiguracoesPage(ctk.CTkFrame):
 
         if tab_id == "sessao":
             self._build_sessao_tab()
+        elif tab_id == "empresa":
+            self._build_empresa_tab()
+        elif tab_id == "complemento":
+            self._build_complemento_tab()
+        elif tab_id == "nuvem":
+            self._build_nuvem_tab()
         elif tab_id == "touch":
             self._build_touch_tab()
         elif tab_id == "favoritos":
@@ -620,8 +661,8 @@ class ConfiguracoesPage(ctk.CTkFrame):
 
     def refresh_info(self):
         """Atualiza os dados da sessão ao reentrar na página."""
-        if self._active_tab == "sessao":
-            self.select_tab("sessao")
+        if self._active_tab in ("sessao", "nuvem"):
+            self.select_tab(self._active_tab)
 
     def close_active_popups(self) -> bool:
         """Fecha qualquer dropdown aberto na aba Favoritos ao sair da página ou trocar de aba."""
@@ -646,8 +687,9 @@ class ConfiguracoesPage(ctk.CTkFrame):
     # ── Aba 1: Informações da Sessão ─────────────────────────────────────────
 
     def _build_sessao_tab(self):
+        from data.pdvs_db import get_current_session_pdv_name
         ab = _load_abertura_info()
-        caixa_nome = ab.get("caixa") or "PDV - Teste 1"
+        caixa_nome = ab.get("caixa") or get_current_session_pdv_name()
         usuario_nome = ab.get("usuario") or "Conta Teste"
         if self._app and getattr(self._app, "active_vendedor", None) and not ab.get("usuario"):
             usuario_nome = self._app.active_vendedor.get("nome", usuario_nome)
@@ -668,6 +710,7 @@ class ConfiguracoesPage(ctk.CTkFrame):
                     abertura_txt = f"{data_str} {hora_str}".strip()
 
         terminal_nome = socket.gethostname() or "-"
+        self._sys_cfg = _load_sistema_config()
         sync_raw = self._sys_cfg.get("ultima_sincronizacao", "")
         sync_txt = "Nenhuma sincronização registrada"
         if sync_raw:
@@ -676,6 +719,18 @@ class ConfiguracoesPage(ctk.CTkFrame):
                 sync_txt = f"{dt_sync.strftime('%d/%m/%Y %H:%M')} {_format_relative_pt(dt_sync)}"
             except Exception:
                 sync_txt = str(sync_raw)
+
+        try:
+            from data.cloud_sync import get_sync_status
+            st_cloud = get_sync_status()
+            if st_cloud["connected"]:
+                modo_banco_txt = f"Firebase Firestore conectado • Fila pendente: {st_cloud['pending_count']}"
+            elif st_cloud["has_credentials"]:
+                modo_banco_txt = f"Modo offline local (aguardando internet) • Fila pendente: {st_cloud['pending_count']}"
+            else:
+                modo_banco_txt = f"Modo 100% offline em JSON local • Fila pendente: {st_cloud['pending_count']}"
+        except Exception:
+            modo_banco_txt = "Modo offline em JSON local"
 
         # Faixa superior da loja (ícone loja + nome)
         store_row = tk.Frame(self._content_area, bg=_C["bg"], height=60)
@@ -694,6 +749,59 @@ class ConfiguracoesPage(ctk.CTkFrame):
             bd=0,
         ).pack(side="left")
 
+        btn_ger_pdv = tk.Label(
+            store_row,
+            text="Gerenciar / Renomear PDVs",
+            font=_get_font(9.5, "semibold"),
+            fg=_C["blue"],
+            bg=_C["bg"],
+            cursor="hand2",
+            padx=12,
+            pady=6,
+            bd=0,
+        )
+        btn_ger_pdv.pack(side="right", padx=(6, 20))
+        btn_ger_pdv.bind("<Enter>", lambda _e: btn_ger_pdv.configure(bg=_C["nav_active"]))
+        btn_ger_pdv.bind("<Leave>", lambda _e: btn_ger_pdv.configure(bg=_C["bg"]))
+        btn_ger_pdv.bind("<Button-1>", lambda _e: self._nav("admin_pdvs"))
+
+        btn_chk_upd = tk.Label(
+            store_row,
+            text="Verificar atualizações",
+            font=_get_font(9.5, "semibold"),
+            fg=_C["blue"],
+            bg=_C["bg"],
+            cursor="hand2",
+            padx=12,
+            pady=6,
+            bd=0,
+        )
+        btn_chk_upd.pack(side="right", padx=(0, 4))
+        btn_chk_upd.bind("<Enter>", lambda _e: btn_chk_upd.configure(bg=_C["nav_active"]))
+        btn_chk_upd.bind("<Leave>", lambda _e: btn_chk_upd.configure(bg=_C["bg"]))
+
+        from config import APP_VERSION
+
+        def _manual_update_check(_e=None):
+            from updater import check_update_async
+            if self._app and hasattr(self._app, "show_toast"):
+                self._app.show_toast("Verificando atualizações...")
+
+            def _on_res(info):
+                def _ui():
+                    if not self.winfo_exists():
+                        return
+                    if info:
+                        from components.update_dialog import UpdateDialog
+                        UpdateDialog(self.winfo_toplevel(), info)
+                    elif self._app and hasattr(self._app, "show_toast"):
+                        self._app.show_toast(f"Aplicativo já está na versão mais recente (v{APP_VERSION}).")
+                self.after(0, _ui)
+
+            check_update_async(_on_res)
+
+        btn_chk_upd.bind("<Button-1>", _manual_update_check)
+
         tk.Frame(self._content_area, bg=_C["divider"], height=1).pack(side="top", fill="x")
 
         # Bloco das informações da sessão
@@ -701,15 +809,17 @@ class ConfiguracoesPage(ctk.CTkFrame):
         info_box.pack(side="top", fill="both", expand=True, padx=22, pady=20)
 
         rows = [
+            ("Versão do aplicativo",           f"v{APP_VERSION}"),
             ("Nome do caixa",                caixa_nome),
             ("Usuário que abriu o caixa",    usuario_nome),
             ("Data da abertura do caixa",    abertura_txt),
             ("Nome do terminal",             terminal_nome),
+            ("Banco de dados & Sincronização", modo_banco_txt),
             ("Data da última sincronização", sync_txt),
         ]
         for titulo, valor in rows:
             item = tk.Frame(info_box, bg=_C["bg"])
-            item.pack(side="top", fill="x", pady=(0, 18))
+            item.pack(side="top", fill="x", pady=(0, 14))
 
             tk.Label(
                 item,
@@ -730,6 +840,478 @@ class ConfiguracoesPage(ctk.CTkFrame):
                 anchor="w",
                 bd=0,
             ).pack(fill="x", pady=(3, 0))
+
+    # ── Aba 2: Dados da Empresa (Notas e Comprovantes) ───────────────────────
+
+    def _build_empresa_tab(self):
+        box = tk.Frame(self._content_area, bg=_C["bg"])
+        box.pack(side="top", fill="both", expand=True, padx=26, pady=20)
+
+        tk.Label(
+            box,
+            text="Informações exibidas automaticamente no cabeçalho e rodapé das notas térmicas",
+            font=_get_font(9.5),
+            fg=_C["muted_fg"],
+            bg=_C["bg"],
+            anchor="w",
+            bd=0,
+        ).pack(fill="x", pady=(0, 18))
+
+        emp = get_empresa_config()
+        fields_spec = [
+            ("nome_fantasia", "Nome da loja", "Pães Carioca"),
+            ("cnpj", "CNPJ", "00.000.000/0001-00"),
+            ("whatsapp", "WhatsApp / Telefone", "(21) 99999-9999"),
+            ("instagram", "Instagram", "@paescarioca"),
+        ]
+        vars_map: dict[str, tk.StringVar] = {}
+
+        form = tk.Frame(box, bg=_C["bg"])
+        form.pack(fill="x")
+        form.columnconfigure(0, weight=1, uniform="emp_c")
+        form.columnconfigure(1, weight=1, uniform="emp_c")
+
+        for idx, (key, lbl_t, _ph) in enumerate(fields_spec):
+            sv = tk.StringVar(value=str(emp.get(key) or ""))
+            vars_map[key] = sv
+            col = idx % 2
+            row = idx // 2
+            cell = tk.Frame(form, bg=_C["bg"])
+            cell.grid(
+                row=row,
+                column=col,
+                sticky="ew",
+                padx=(0 if col == 0 else 10, 10 if col == 0 else 0),
+                pady=(0, 14),
+            )
+            tk.Label(cell, text=lbl_t, font=_get_font(9.5, "semibold"), fg=_C["label_fg"], bg=_C["bg"], anchor="w").pack(fill="x", pady=(0, 5))
+            ent_wrap = tk.Frame(cell, bg="#FFFFFF", highlightbackground="#CBD5E1", highlightthickness=1, height=38)
+            ent_wrap.pack(fill="x")
+            ent_wrap.pack_propagate(False)
+            ent = tk.Entry(ent_wrap, textvariable=sv, font=_get_font(10), fg="#0F172A", bg="#FFFFFF", bd=0, highlightthickness=0)
+            ent.pack(fill="both", expand=True, padx=10, pady=6)
+
+        lbl_status = tk.Label(box, text="", font=_get_font(9.2, "semibold"), fg="#15803D", bg=_C["bg"], anchor="w")
+        lbl_status.pack(fill="x", pady=(4, 12))
+
+        def _salvar_empresa():
+            cur_emp = get_empresa_config()
+            payload = {**cur_emp, **{k: sv.get().strip() for k, sv in vars_map.items()}}
+            saved = save_empresa_config(payload)
+            self._sys_cfg = _load_sistema_config()
+            for k, sv in vars_map.items():
+                sv.set(saved.get(k, ""))
+            lbl_status.configure(text="Dados da empresa salvos! As próximas notas usarão estas informações.")
+            if self._app and hasattr(self._app, "show_toast"):
+                self._app.show_toast("Dados da empresa atualizados!")
+
+        btn_save = tk.Label(
+            box,
+            text="SALVAR DADOS DA EMPRESA",
+            font=_get_font(9.8, "bold"),
+            fg="#FFFFFF",
+            bg="#0B1B33",
+            cursor="hand2",
+            padx=20,
+            pady=10,
+        )
+        btn_save.pack(anchor="w")
+        btn_save.bind("<Button-1>", lambda _e: _salvar_empresa())
+        btn_save.bind("<Enter>", lambda _e: btn_save.configure(bg="#162B4E"))
+        btn_save.bind("<Leave>", lambda _e: btn_save.configure(bg="#0B1B33"))
+
+    # ── Aba 3: Complemento (Status Cliente & Indique e Ganhe) ─────────────────
+
+    def _build_complemento_tab(self):
+        box = tk.Frame(self._content_area, bg=_C["bg"])
+        box.pack(side="top", fill="both", expand=True, padx=26, pady=20)
+
+        comp = get_complemento_config()
+        emp = get_empresa_config()
+
+        # ── Bloco 1: Status do Cliente (Frequente vs. Novo) ──────────────────
+        card_st = tk.Frame(box, bg="#FAF8F4", highlightbackground="#E2DDD3", highlightthickness=1)
+        card_st.pack(fill="x", pady=(0, 16))
+        cin = tk.Frame(card_st, bg="#FAF8F4")
+        cin.pack(fill="x", padx=18, pady=14)
+
+        tk.Label(
+            cin,
+            text="Status do Cliente (Frequente vs. Novo)",
+            font=_get_font(10.8, "bold"),
+            fg="#0B1B33",
+            bg="#FAF8F4",
+            anchor="w",
+        ).pack(fill="x")
+        tk.Label(
+            cin,
+            text="Define quantos dias úteis na semana o cliente precisa comprar para ser considerado Frequente.",
+            font=_get_font(9.0),
+            fg=_C["muted_fg"],
+            bg="#FAF8F4",
+            anchor="w",
+        ).pack(fill="x", pady=(2, 12))
+
+        row_params = tk.Frame(cin, bg="#FAF8F4")
+        row_params.pack(fill="x", pady=(0, 12))
+        row_params.columnconfigure(0, weight=1, uniform="cmp_p")
+        row_params.columnconfigure(1, weight=1, uniform="cmp_p")
+
+        # Col 0: Mínimo de dias úteis por semana
+        c_min = tk.Frame(row_params, bg="#FAF8F4")
+        c_min.grid(row=0, column=0, sticky="ew", padx=(0, 12))
+        tk.Label(
+            c_min,
+            text="Mínimo de dias úteis na semana (Frequente)",
+            font=_get_font(9.2, "semibold"),
+            fg=_C["label_fg"],
+            bg="#FAF8F4",
+            anchor="w",
+        ).pack(fill="x", pady=(0, 5))
+
+        sv_min_dias = tk.StringVar(value=str(int(comp.get("frequente_dias_min_semana") or 3)))
+        step_row = tk.Frame(c_min, bg="#FFFFFF", highlightbackground="#CBD5E1", highlightthickness=1, height=38)
+        step_row.pack(fill="x")
+        step_row.pack_propagate(False)
+
+        def _adj_min(delta: int):
+            try:
+                cur = int(sv_min_dias.get().strip() or 3)
+            except Exception:
+                cur = 3
+            sv_min_dias.set(str(max(1, min(7, cur + delta))))
+
+        b_m = tk.Label(step_row, text="−", font=_get_font(12, "bold"), fg="#334155", bg="#F8FAFC", width=4, cursor="hand2")
+        b_m.pack(side="left", fill="y")
+        b_m.bind("<Button-1>", lambda _e: _adj_min(-1))
+        ent_min = tk.Entry(step_row, textvariable=sv_min_dias, font=_get_font(10.5, "bold"), fg="#0F172A", bg="#FFFFFF", bd=0, highlightthickness=0, justify="center")
+        ent_min.pack(side="left", fill="both", expand=True)
+        b_p = tk.Label(step_row, text="+", font=_get_font(12, "bold"), fg="#334155", bg="#F8FAFC", width=4, cursor="hand2")
+        b_p.pack(side="right", fill="y")
+        b_p.bind("<Button-1>", lambda _e: _adj_min(1))
+
+        # Col 1: Prazo padrão para atraso de nota
+        c_atr = tk.Frame(row_params, bg="#FAF8F4")
+        c_atr.grid(row=0, column=1, sticky="ew", padx=(12, 0))
+        tk.Label(
+            c_atr,
+            text="Prazo padrão em aberto (quando cliente não definir)",
+            font=_get_font(9.2, "semibold"),
+            fg=_C["label_fg"],
+            bg="#FAF8F4",
+            anchor="w",
+        ).pack(fill="x", pady=(0, 5))
+
+        atr_row = tk.Frame(c_atr, bg="#FAF8F4", height=38)
+        atr_row.pack(fill="x")
+        atr_row.pack_propagate(False)
+        sv_atr_dias = tk.StringVar(value=str(int(comp.get("atraso_padrao_dias") or 7)))
+        atr_tipo_ref = ["uteis" if str(comp.get("atraso_padrao_tipo") or "").startswith("ute") else "corridos"]
+
+        ent_atr_wrap = tk.Frame(atr_row, bg="#FFFFFF", highlightbackground="#CBD5E1", highlightthickness=1, width=76)
+        ent_atr_wrap.pack(side="left", fill="y", padx=(0, 8))
+        ent_atr_wrap.pack_propagate(False)
+        tk.Entry(ent_atr_wrap, textvariable=sv_atr_dias, font=_get_font(10.2, "bold"), fg="#0F172A", bg="#FFFFFF", bd=0, highlightthickness=0, justify="center").pack(fill="both", expand=True)
+
+        btn_atr_tipo = tk.Label(
+            atr_row,
+            text="Dias úteis" if atr_tipo_ref[0] == "uteis" else "Dias corridos",
+            font=_get_font(9.4, "semibold"),
+            fg="#0B1B33",
+            bg="#FFFFFF",
+            highlightbackground="#CBD5E1",
+            highlightthickness=1,
+            cursor="hand2",
+            padx=12,
+        )
+        btn_atr_tipo.pack(side="left", fill="both", expand=True)
+
+        def _toggle_atr_tipo(_e=None):
+            atr_tipo_ref[0] = "corridos" if atr_tipo_ref[0] == "uteis" else "uteis"
+            btn_atr_tipo.configure(text="Dias úteis" if atr_tipo_ref[0] == "uteis" else "Dias corridos")
+
+        btn_atr_tipo.bind("<Button-1>", _toggle_atr_tipo)
+
+        # Dias úteis considerados na semana
+        tk.Label(
+            cin,
+            text="Dias considerados úteis na semana (para cálculo de cliente Frequente):",
+            font=_get_font(9.0, "semibold"),
+            fg=_C["label_fg"],
+            bg="#FAF8F4",
+            anchor="w",
+        ).pack(fill="x", pady=(2, 6))
+
+        days_bar = tk.Frame(cin, bg="#FAF8F4")
+        days_bar.pack(fill="x")
+        active_wd = set(int(x) for x in (comp.get("dias_uteis_semana") or [0, 1, 2, 3, 4, 5]))
+        day_lbls = [(0, "Seg"), (1, "Ter"), (2, "Qua"), (3, "Qui"), (4, "Sex"), (5, "Sáb"), (6, "Dom")]
+        wd_btns: dict[int, tk.Label] = {}
+
+        def _paint_wd(wd_idx: int):
+            sel = wd_idx in active_wd
+            wd_btns[wd_idx].configure(
+                bg="#0B1B33" if sel else "#FFFFFF",
+                fg="#FFFFFF" if sel else "#475569",
+                highlightbackground="#0B1B33" if sel else "#CBD5E1",
+            )
+
+        def _toggle_wd(wd_idx: int):
+            if wd_idx in active_wd:
+                if len(active_wd) > 1:
+                    active_wd.remove(wd_idx)
+            else:
+                active_wd.add(wd_idx)
+            _paint_wd(wd_idx)
+
+        for d_idx, d_txt in day_lbls:
+            b_d = tk.Label(
+                days_bar,
+                text=d_txt,
+                font=_get_font(9.0, "semibold"),
+                width=6,
+                height=1,
+                pady=5,
+                highlightthickness=1,
+                cursor="hand2",
+            )
+            b_d.pack(side="left", padx=(0, 8))
+            b_d.bind("<Button-1>", lambda _e, wi=d_idx: _toggle_wd(wi))
+            wd_btns[d_idx] = b_d
+            _paint_wd(d_idx)
+
+        # ── Bloco 2: Texto do bloco 'Indique e Ganhe' (nas notas) ────────────
+        card_ind = tk.Frame(box, bg="#FFFFFF", highlightbackground="#E2DDD3", highlightthickness=1)
+        card_ind.pack(fill="x", pady=(0, 14))
+        cind_in = tk.Frame(card_ind, bg="#FFFFFF")
+        cind_in.pack(fill="x", padx=18, pady=14)
+
+        tk.Label(
+            cind_in,
+            text="Texto do bloco 'Indique e Ganhe' (Notas Térmicas)",
+            font=_get_font(9.8, "semibold"),
+            fg=_C["label_fg"],
+            bg="#FFFFFF",
+            anchor="w",
+        ).pack(fill="x", pady=(0, 6))
+
+        sv_indique = tk.StringVar(value=str(emp.get("indique_texto") or ""))
+        ind_wrap = tk.Frame(cind_in, bg="#FFFFFF", highlightbackground="#CBD5E1", highlightthickness=1, height=40)
+        ind_wrap.pack(fill="x")
+        ind_wrap.pack_propagate(False)
+        tk.Entry(ind_wrap, textvariable=sv_indique, font=_get_font(10), fg="#0F172A", bg="#FFFFFF", bd=0, highlightthickness=0).pack(fill="both", expand=True, padx=10, pady=6)
+
+        lbl_status = tk.Label(box, text="", font=_get_font(9.2, "semibold"), fg="#15803D", bg=_C["bg"], anchor="w")
+        lbl_status.pack(fill="x", pady=(2, 12))
+
+        def _salvar_complemento():
+            try:
+                m_dias = max(1, min(7, int(sv_min_dias.get().strip() or 3)))
+            except Exception:
+                m_dias = 3
+            try:
+                a_dias = max(1, min(365, int(sv_atr_dias.get().strip() or 7)))
+            except Exception:
+                a_dias = 7
+            saved = save_complemento_config(
+                {
+                    "frequente_dias_min_semana": m_dias,
+                    "dias_uteis_semana": sorted(active_wd),
+                    "atraso_padrao_dias": a_dias,
+                    "atraso_padrao_tipo": atr_tipo_ref[0],
+                },
+                indique_texto=sv_indique.get().strip(),
+            )
+            self._sys_cfg = _load_sistema_config()
+            sv_min_dias.set(str(saved["frequente_dias_min_semana"]))
+            sv_atr_dias.set(str(saved["atraso_padrao_dias"]))
+            lbl_status.configure(text="Configurações complementares salvas! Regras de Frequente/Novo e Indique e Ganhe atualizadas.")
+            if self._app and hasattr(self._app, "show_toast"):
+                self._app.show_toast("Complemento atualizado com sucesso!")
+
+        btn_save = tk.Label(
+            box,
+            text="SALVAR COMPLEMENTO",
+            font=_get_font(9.8, "bold"),
+            fg="#FFFFFF",
+            bg="#0B1B33",
+            cursor="hand2",
+            padx=20,
+            pady=10,
+        )
+        btn_save.pack(anchor="w")
+        btn_save.bind("<Button-1>", lambda _e: _salvar_complemento())
+        btn_save.bind("<Enter>", lambda _e: btn_save.configure(bg="#162B4E"))
+        btn_save.bind("<Leave>", lambda _e: btn_save.configure(bg="#0B1B33"))
+
+    # ── Aba 3: Banco de Dados & Sincronização Offline-First ──────────────────
+
+    def _build_nuvem_tab(self):
+        import threading
+        from tkinter import filedialog
+        from data.cloud_sync import get_sync_status, pull_from_cloud, sync_now
+        from database import install_credentials_file
+
+        box = tk.Frame(self._content_area, bg=_C["bg"])
+        box.pack(side="top", fill="both", expand=True, padx=26, pady=20)
+
+        st = get_sync_status()
+
+        card = tk.Frame(box, bg="#FAF8F4", highlightbackground="#E2DDD3", highlightthickness=1)
+        card.pack(fill="x", pady=(0, 16))
+        c_in = tk.Frame(card, bg="#FAF8F4")
+        c_in.pack(fill="x", padx=18, pady=14)
+
+        lbl_conn = tk.Label(c_in, text="", font=_get_font(11, "bold"), fg="#0F172A", bg="#FAF8F4", anchor="w")
+        lbl_conn.pack(fill="x")
+        lbl_sub = tk.Label(c_in, text="", font=_get_font(9.4), fg=_C["muted_fg"], bg="#FAF8F4", anchor="w")
+        lbl_sub.pack(fill="x", pady=(4, 0))
+        from config import get_data_dir
+        lbl_pend = tk.Label(c_in, text="", font=_get_font(9.4, "semibold"), fg="#0B1B33", bg="#FAF8F4", anchor="w")
+        lbl_pend.pack(fill="x", pady=(6, 0))
+        lbl_dir = tk.Label(
+            c_in,
+            text=f"Pasta de dados deste PC: {get_data_dir()}",
+            font=_get_font(8.6),
+            fg=_C["muted_fg"],
+            bg="#FAF8F4",
+            anchor="w",
+        )
+        lbl_dir.pack(fill="x", pady=(4, 0))
+
+        def _refresh_status_labels():
+            cur = get_sync_status()
+            if cur["connected"]:
+                lbl_conn.configure(text="Firebase Firestore Conectado (Offline-First Ativo)", fg="#15803D")
+            elif cur["has_credentials"]:
+                lbl_conn.configure(text="Modo Offline Local (Credenciais prontas — aguardando conexão)", fg="#B45309")
+            else:
+                lbl_conn.configure(text="Modo 100% Offline (JSON Local Ativo)", fg="#0B1B33")
+
+            last_s = cur.get("last_sync") or "Ainda não sincronizado"
+            if last_s and "T" in last_s:
+                try:
+                    last_s = datetime.datetime.fromisoformat(last_s).strftime("%d/%m/%Y às %H:%M:%S")
+                except Exception:
+                    pass
+            lbl_sub.configure(
+                text=f"Registros locais salvos: {cur['total_local_records']}   •   Última sincronização na nuvem: {last_s}"
+            )
+            p_cnt = int(cur.get("pending_count") or 0)
+            if p_cnt > 0:
+                cols_txt = ", ".join(cur.get("pending_collections")[:5])
+                more = f" (+{p_cnt - 5})" if p_cnt > 5 else ""
+                lbl_pend.configure(
+                    text=f"Fila de envio offline: {p_cnt} {'coleção pendente' if p_cnt == 1 else 'coleções pendentes'} ({cols_txt}{more})",
+                    fg="#B45309",
+                )
+            else:
+                lbl_pend.configure(text="Fila de envio offline: nenhuma alteração pendente", fg="#15803D")
+
+        _refresh_status_labels()
+
+        lbl_feedback = tk.Label(box, text="", font=_get_font(9.2, "semibold"), fg=_C["blue"], bg=_C["bg"], anchor="w")
+        lbl_feedback.pack(fill="x", pady=(0, 12))
+
+        btns_row = tk.Frame(box, bg=_C["bg"])
+        btns_row.pack(fill="x", pady=(0, 14))
+
+        def _make_action_btn(parent_f, text: str, bg: str, hov: str, fg: str, cmd, border: str = ""):
+            kw_b = {"highlightbackground": border, "highlightthickness": 1} if border else {}
+            b = tk.Label(parent_f, text=text, font=_get_font(9.4, "bold"), fg=fg, bg=bg, cursor="hand2", padx=16, pady=9, **kw_b)
+            b.pack(side="left", padx=(0, 10))
+            b.bind("<Button-1>", lambda _e: cmd())
+            b.bind("<Enter>", lambda _e: b.configure(bg=hov))
+            b.bind("<Leave>", lambda _e: b.configure(bg=bg))
+            return b
+
+        def _run_sync():
+            lbl_feedback.configure(text="Verificando conexão e sincronizando...", fg="#1976D2")
+
+            def _job():
+                res = sync_now(force_all=False, check_network=True)
+                def _done():
+                    if not self.winfo_exists():
+                        return
+                    col = "#15803D" if res.get("ok") else ("#B45309" if res.get("offline") else "#DC2626")
+                    lbl_feedback.configure(text=res.get("message", ""), fg=col)
+                    _refresh_status_labels()
+                    if self._app and hasattr(self._app, "show_toast"):
+                        self._app.show_toast(res.get("message", ""))
+                self.after(0, _done)
+
+            threading.Thread(target=_job, daemon=True).start()
+
+        def _run_pull():
+            lbl_feedback.configure(text="Consultando backup na nuvem...", fg="#1976D2")
+
+            def _job():
+                res = pull_from_cloud(check_network=True)
+                def _done():
+                    if not self.winfo_exists():
+                        return
+                    col = "#15803D" if res.get("ok") else "#B45309"
+                    lbl_feedback.configure(text=res.get("message", ""), fg=col)
+                    _refresh_status_labels()
+                    if self._app and hasattr(self._app, "show_toast"):
+                        self._app.show_toast(res.get("message", ""))
+                self.after(0, _done)
+
+            threading.Thread(target=_job, daemon=True).start()
+
+        def _import_cred():
+            path = filedialog.askopenfilename(
+                parent=self.winfo_toplevel(),
+                title="Selecionar firebase_credentials.json",
+                filetypes=[("JSON do Firebase", "*.json"), ("Todos os arquivos", "*.*")],
+            )
+            if not path:
+                return
+            try:
+                dest = install_credentials_file(path)
+                lbl_feedback.configure(text="Credencial salva! Conectando e sincronizando com o Firebase...", fg="#1976D2")
+                _refresh_status_labels()
+
+                def _connect_and_sync():
+                    from database import initialize_firebase
+                    from data.cloud_sync import sync_bidirectional
+                    db = initialize_firebase(force=True)
+                    res_bi = sync_bidirectional(check_network=True) if db is not None else {"ok": False}
+
+                    def _done_c():
+                        if not self.winfo_exists():
+                            return
+                        if db is not None:
+                            lbl_feedback.configure(
+                                text=f"Firebase conectado! Credencial salva em {dest}.",
+                                fg="#15803D",
+                            )
+                        else:
+                            lbl_feedback.configure(
+                                text=f"Credencial salva em {dest}. Aguardando conexão com a internet.",
+                                fg="#B45309",
+                            )
+                        _refresh_status_labels()
+                    self.after(0, _done_c)
+
+                threading.Thread(target=_connect_and_sync, daemon=True).start()
+            except Exception as exc:
+                lbl_feedback.configure(text=f"Erro ao importar credencial: {exc}", fg="#DC2626")
+
+        _make_action_btn(btns_row, "SINCRONIZAR AGORA", "#0B1B33", "#162B4E", "#FFFFFF", _run_sync)
+        _make_action_btn(btns_row, "BAIXAR DA NUVEM", "#FFFFFF", "#F1F5F9", "#0F172A", _run_pull, border="#CBD5E1")
+        _make_action_btn(btns_row, "CONFIGURAR FIREBASE (.JSON)", "#FFFFFF", "#F1F5F9", "#1976D2", _import_cred, border="#CBD5E1")
+
+        tk.Label(
+            box,
+            text="Como funciona fora da internet: todas as vendas, clientes, produtos, caixa, finanças e notas são gravados imediatamente no computador e enfileirados em data/sync_queue.json para envio automático assim que houver internet.",
+            font=_get_font(9.0),
+            fg=_C["muted_fg"],
+            bg=_C["bg"],
+            justify="left",
+            wraplength=680,
+            anchor="w",
+        ).pack(fill="x", pady=(6, 0))
 
     # ── Aba 2: Touch Screen ──────────────────────────────────────────────────
 
@@ -950,3 +1532,15 @@ class ConfiguracoesPage(ctk.CTkFrame):
         btn_reset.bind("<Button-1>", _restore_defaults)
         btn_reset.bind("<Enter>", lambda _: btn_reset.configure(fg=_C["blue"], bg=_C["nav_hover"]))
         btn_reset.bind("<Leave>", lambda _: btn_reset.configure(fg=_C["nav_fg"], bg=_C["bg"]))
+
+    def handle_key(self, combo: str, keysym: str, event=None) -> str:
+        from data.atalhos_db import get_shortcut_keys, normalize_key_combo
+        tabs = [t[0] for t in self._TABS]
+        cur = tabs.index(self._active_tab) if self._active_tab in tabs else 0
+        if combo == "F3" or combo == normalize_key_combo(get_shortcut_keys("cfg_aba_ant")):
+            self.select_tab(tabs[(cur - 1) % len(tabs)])
+            return "break"
+        if combo == "F4" or combo == normalize_key_combo(get_shortcut_keys("cfg_aba_prox")):
+            self.select_tab(tabs[(cur + 1) % len(tabs)])
+            return "break"
+        return ""

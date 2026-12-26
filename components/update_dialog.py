@@ -19,15 +19,38 @@ class UpdateDialog(ctk.CTkToplevel):
         self.title("Atualização Disponível")
         self.geometry("460x280")
         self.resizable(False, False)
-        self.grab_set()  # Modal
-        self._center(parent)
         self._build()
+        self._center(parent)
+        try:
+            from components.ui_primitives import _set_win32_owner
+            _set_win32_owner(self, parent)
+        except Exception:
+            pass
+        try:
+            self.lift(parent)
+            self.attributes("-topmost", True)
+            self.after(200, lambda: self.winfo_exists() and self.attributes("-topmost", False))
+        except Exception:
+            pass
+        try:
+            self.grab_set()
+            self.focus_force()
+        except Exception:
+            pass
 
     def _center(self, parent):
         self.update_idletasks()
-        px = parent.winfo_x() + parent.winfo_width() // 2 - 230
-        py = parent.winfo_y() + parent.winfo_height() // 2 - 140
-        self.geometry(f"+{px}+{py}")
+        try:
+            px_0 = int(parent.winfo_rootx() or parent.winfo_x() or 0)
+            py_0 = int(parent.winfo_rooty() or parent.winfo_y() or 0)
+            pw = max(480, int(parent.winfo_width() or self.winfo_screenwidth()))
+            ph = max(320, int(parent.winfo_height() or self.winfo_screenheight()))
+            px = max(12, px_0 + (pw - 460) // 2)
+            py = max(12, py_0 + (ph - 280) // 2)
+        except Exception:
+            px = max(12, (self.winfo_screenwidth() - 460) // 2)
+            py = max(12, (self.winfo_screenheight() - 280) // 2)
+        self.geometry(f"460x280+{px}+{py}")
 
     def _build(self):
         self.configure(fg_color=COLORS["card_bg"])
@@ -99,6 +122,8 @@ class UpdateDialog(ctk.CTkToplevel):
         self.progress_bar.start()
 
         def _on_progress(percent):
+            if not self.winfo_exists():
+                return
             self.progress_bar.configure(mode="determinate")
             self.progress_bar.stop()
             self.progress_bar.set(percent / 100)
@@ -109,14 +134,17 @@ class UpdateDialog(ctk.CTkToplevel):
                 from updater import download_and_install
                 download_and_install(
                     self.update_info["download_url"],
-                    on_progress=lambda p: self.after(0, _on_progress, p),
+                    on_progress=lambda p: self.winfo_exists() and self.after(0, _on_progress, p),
                 )
             except Exception as e:
-                self.after(0, self._show_error, str(e))
+                if self.winfo_exists():
+                    self.after(0, self._show_error, str(e))
 
         threading.Thread(target=_run, daemon=True).start()
 
     def _show_error(self, msg):
+        if not self.winfo_exists():
+            return
         self.progress_bar.stop()
         self.status_label.configure(
             text=f"Erro no download: {msg}", text_color=COLORS["status_danger"]

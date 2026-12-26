@@ -10,8 +10,9 @@ import os
 import sys
 import json
 import copy
+from config import get_data_dir
 
-DATA_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = get_data_dir()
 ATALHOS_FILE = os.path.join(DATA_DIR, "atalhos.json")
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -21,165 +22,123 @@ ATALHOS_FILE = os.path.join(DATA_DIR, "atalhos.json")
 DEFAULT_ATALHOS_DATA = [
     {
         "categoria": "Atalhos gerais",
-        "descricao": "Estes atalhos estarão disponíveis para serem usados em todo o PDV.",
+        "descricao": "Estes atalhos estão disponíveis para serem usados em todo o PDV.",
         "itens": [
             {"acao": "Voltar para o início", "teclas": ["Home"], "id": "home"},
-            {"acao": "Abrir chat com suporte", "teclas": ["F1"], "id": "suporte"},
-            {"acao": "Abrir janela do cliente", "teclas": ["F8"], "id": "clientes"},
-            {"acao": "Abrir janela do vendedor", "teclas": ["F9"], "id": "vendedor"},
-            {"acao": "Abrir modal para edição de status do pedido", "teclas": ["Alt", "+", "X"], "id": "status_pedido"},
+            {"acao": "Abrir suporte", "teclas": ["F1"], "id": "suporte"},
             {"acao": "Ir para o fechamento de caixa", "teclas": ["Ctrl", "+", "F12"], "id": "fechar_caixa"},
-            {"acao": "Cima", "teclas": ["▲"], "id": "cima"},
-            {"acao": "Baixo", "teclas": ["▼"], "id": "baixo"},
-            {"acao": "Esquerda", "teclas": ["◀"], "id": "esquerda"},
-            {"acao": "Direita", "teclas": ["▶"], "id": "direita"},
             {"acao": "Voltar para a tela anterior", "teclas": ["Shift", "+", "Esc"], "id": "voltar"},
-            {"acao": "Ir para o item anterior", "teclas": ["F3"], "id": "item_anterior"},
-            {"acao": "Ir para o próximo item", "teclas": ["F4"], "id": "item_proximo"},
-            {"acao": "Sair da ação", "teclas": ["Esc"], "id": "sair"},
-            {"acao": "Confirmar a etapa de uma ação", "teclas": ["Enter"], "id": "confirmar_etapa"},
-            {"acao": "Confirmar / Finalizar ação", "teclas": ["F2"], "id": "confirmar_acao"},
-            {"acao": "Abrir / Fechar console", "teclas": ["Ctrl", "+", "Shift", "+", "C"], "id": "console"},
-            {"acao": "Acesso de suporte", "teclas": ["Ctrl", "+", "Shift", "+", "F11"], "id": "suporte_remoto"},
-            {"acao": "Abrir gaveta", "teclas": ["Ctrl", "+", "G"], "id": "abrir_gaveta"},
-            {"acao": "Abrir Menu Fiscal", "teclas": ["F12"], "id": "menu_fiscal"},
-            {"acao": "Sincronizar", "teclas": ["Ctrl", "+", "S"], "id": "sincronizar"},
-            {"acao": "Selecionar elemento", "teclas": ["Enter"], "id": "selecionar_elem"},
-            {"acao": "Cancelar seleção", "teclas": ["Esc"], "id": "cancelar_sel"},
-            {"acao": "Alternar entre adicionar e remover", "teclas": ["Ctrl", "+", "Tab"], "id": "alternar_add_rem"},
+            {"acao": "Fechar popup / cancelar ação atual", "teclas": ["Esc"], "id": "sair"},
             {"acao": "Abrir / Fechar a barra lateral", "teclas": ["End"], "id": "toggle_sidebar"},
-            {"acao": "Imprimir", "teclas": ["Ctrl", "+", "P"], "id": "imprimir"},
-            {"acao": "Copiar item", "teclas": ["Ctrl", "+", "C"], "id": "copiar_item"},
         ]
     },
     {
         "categoria": "Início",
-        "descricao": "Esta é a tela inicial do pdv quando o caixa está aberto.",
+        "descricao": "Atalhos da tela inicial do PDV quando o caixa está aberto.",
         "itens": [
-            {"acao": "Abrir tela do delivery", "teclas": ["D"], "id": "delivery"},
             {"acao": "Abrir tela do balcão", "teclas": ["B"], "id": "balcao"},
-            {"acao": "Realizar sangria / reforço", "teclas": ["S"], "id": "sangria_reforco"},
+            {"acao": "Abrir janela do cliente", "teclas": ["F8"], "id": "clientes"},
+            {"acao": "Abrir janela do vendedor", "teclas": ["F9"], "id": "vendedor"},
             {"acao": "Abrir tela de últimas vendas", "teclas": ["U"], "id": "ultimas_vendas"},
-            {"acao": "Abrir tela de vendas delivery", "teclas": ["W"], "id": "pedidos_delivery"},
-            {"acao": "Abrir janela de crédito dos clientes", "teclas": ["C"], "id": "credito_clientes"},
-            {"acao": "Abrir Crediário", "teclas": ["F"], "id": "crediario"},
-            {"acao": "Abrir tela dos atendimentos", "teclas": ["A"], "id": "atendimentos"},
-            {"acao": "Abrir tela das comandas", "teclas": ["Q"], "id": "comandas"},
-            {"acao": "Abrir Painel de Senha", "teclas": ["E"], "id": "painel_senha"},
-            {"acao": "Abrir tela das mesas", "teclas": ["M"], "id": "mesas"},
-            {"acao": "Abrir tela do KDS", "teclas": ["K"], "id": "kds"},
-            {"acao": "Abrir vendas em dinheiro do auto atendimento", "teclas": ["T"], "id": "auto_atendimento"},
-            {"acao": "Abrir Consignado", "teclas": ["G"], "id": "consignado"},
-            {"acao": "Abrir devolução", "teclas": ["V"], "id": "devolucao"},
+            {"acao": "Realizar sangria / reforço (Gaveta)", "teclas": ["S"], "id": "sangria_reforco"},
             {"acao": "Abrir Configurações", "teclas": ["Ç"], "id": "config"},
             {"acao": "Abrir as configurações de atalhos", "teclas": ["F10"], "id": "atalhos"},
             {"acao": "Abrir área administrativa", "teclas": ["F11"], "id": "area_admin"},
-            {"acao": "Abrir os consumos pendentes", "teclas": ["P"], "id": "consumos_pendentes"},
+            {"acao": "Abrir Delivery (Em breve)", "teclas": ["D"], "id": "delivery"},
+            {"acao": "Abrir Pedidos delivery (Em breve)", "teclas": ["W"], "id": "pedidos_delivery"},
         ]
     },
     {
-        "categoria": "Balcão / Delivery",
-        "descricao": "Esta é a tela de seleção de produtos do modulo de balcão e delivery.",
+        "categoria": "Balcão",
+        "descricao": "Atalhos da tela de vendas e carrinho no Balcão.",
         "itens": [
-            {"acao": "Selecionar uma categoria", "teclas": ["Insert"], "id": "sel_categoria"},
-            {"acao": "Abrir as configurações do balcão", "teclas": ["Ctrl", "+", "Shift", "+", "Q"], "id": "config_balcao"},
-            {"acao": "Abandonar venda", "teclas": ["Ctrl", "+", "Del"], "id": "abandonar_venda"},
-            {"acao": "Abrir comanda", "teclas": ["F3"], "id": "comanda_balcao"},
-            {"acao": "Abrir consignado", "teclas": ["Ctrl", "+", "F3"], "id": "consignado_balcao"},
-            {"acao": "Alternar produtos / comandas", "teclas": ["Shift"], "id": "alternar_prod_com"},
-            {"acao": "Alternar produtos / Vouchers", "teclas": ["Ctrl", "+", "Shift", "+", "V"], "id": "alternar_vouchers"},
-            {"acao": "Focar no carrinho", "teclas": ["Ctrl", "+", "P"], "id": "focar_carrinho"},
-            {"acao": "Abrir modal de quantidade padrão", "teclas": ["F10"], "id": "modal_qtd"},
-            {"acao": "Últimas compras do cliente", "teclas": ["Ctrl", "+", "U"], "id": "ultimas_compras"},
+            {"acao": "Ir para a tela de pagamento", "teclas": ["F2"], "id": "balcao_pagamento"},
+            {"acao": "Abrir observação da venda", "teclas": ["F4"], "id": "balcao_obs"},
+            {"acao": "Informar CPF / CNPJ na nota", "teclas": ["F6"], "id": "balcao_cpf"},
+            {"acao": "Alternar CPF / CNPJ", "teclas": ["F7"], "id": "balcao_doc_toggle"},
+            {"acao": "Inserir quantidade padrão do próximo produto", "teclas": ["F10"], "id": "balcao_qtd"},
+            {"acao": "Abandonar venda (limpar carrinho)", "teclas": ["Ctrl", "+", "Del"], "id": "balcao_abandonar"},
+            {"acao": "Abrir configurações do caixa", "teclas": ["Ctrl", "+", "Shift", "+", "Q"], "id": "balcao_config"},
         ]
     },
     {
         "categoria": "Pagamento",
-        "descricao": "Esta é a tela de pagamento da venda.",
+        "descricao": "Atalhos da tela de recebimento e finalização da venda.",
         "itens": [
-            {"acao": "Finalizar após a entrega", "teclas": ["F3"], "id": "finalizar_entrega"},
-            {"acao": "Abrir comanda", "teclas": ["F3"], "id": "comanda_pagto"},
-            {"acao": "Escolher forma de pagamento", "teclas": ["1..9"], "id": "forma_pagto"},
-            {"acao": "Abrir configurações de pagamento", "teclas": ["Ctrl", "+", "Shift", "+", "Q"], "id": "config_pagto"},
-            {"acao": "Enviar nota fiscal por email", "teclas": ["Ctrl", "+", "Shift", "+", "E"], "id": "email_nf"},
+            {"acao": "Finalizar venda / Gerar orçamento", "teclas": ["F2"], "id": "pagto_finalizar"},
+            {"acao": "Receber valor digitado / Confirmar", "teclas": ["Enter"], "id": "pagto_receber"},
+            {"acao": "Receber valor total restante", "teclas": ["Insert"], "id": "pagto_receber_total"},
+            {"acao": "Limpar valor digitado", "teclas": ["C"], "id": "pagto_limpar"},
+            {"acao": "Abrir observação da venda", "teclas": ["F4"], "id": "pagto_obs"},
+            {"acao": "Informar CPF / CNPJ na nota", "teclas": ["F6"], "id": "pagto_cpf"},
+            {"acao": "Alternar CPF / CNPJ", "teclas": ["F7"], "id": "pagto_doc_toggle"},
+            {"acao": "Forma de pagamento anterior", "teclas": ["▲"], "id": "pagto_forma_ant"},
+            {"acao": "Próxima forma de pagamento", "teclas": ["▼"], "id": "pagto_forma_prox"},
         ]
     },
     {
         "categoria": "Final da venda",
-        "descricao": "Esta é a tela de conclusão de venda.",
+        "descricao": "Atalhos da tela de venda finalizada com sucesso.",
         "itens": [
-            {"acao": "Ir para os atendimentos", "teclas": ["A"], "id": "final_atendimentos"},
-            {"acao": "Ir para o delivery", "teclas": ["D"], "id": "final_delivery"},
+            {"acao": "Voltar para o início", "teclas": ["Home"], "id": "final_home"},
             {"acao": "Ir para o balcão", "teclas": ["B"], "id": "final_balcao"},
-            {"acao": "Imprimir pedidos", "teclas": ["F4"], "id": "final_imprimir_pedidos"},
             {"acao": "Gerar nota", "teclas": ["F6"], "id": "final_gerar_nota"},
-            {"acao": "Imprimir relatório gerencial", "teclas": ["F7"], "id": "final_relatorio"},
-            {"acao": "Imprimir cupom de troca", "teclas": ["F8"], "id": "final_cupom_troca"},
         ]
     },
     {
-        "categoria": "Cadastrar / Editar cliente",
-        "descricao": "Esta é a tela de cadastro/edição de cliente.",
+        "categoria": "Últimas vendas",
+        "descricao": "Atalhos da listagem de vendas e orçamentos realizados.",
         "itens": [
+            {"acao": "Focar campo de busca", "teclas": ["Ctrl", "+", "F"], "id": "uv_buscar"},
+            {"acao": "Abrir / Fechar filtros por período", "teclas": ["F5"], "id": "uv_filtros"},
+            {"acao": "Zerar numeração de vendas", "teclas": ["F9"], "id": "uv_zerar"},
+            {"acao": "Página anterior", "teclas": ["◀"], "id": "uv_pag_ant"},
+            {"acao": "Próxima página", "teclas": ["▶"], "id": "uv_pag_prox"},
+        ]
+    },
+    {
+        "categoria": "Gaveta (Sangria / Reforço)",
+        "descricao": "Atalhos das abas de sangria, reforço e histórico da gaveta.",
+        "itens": [
+            {"acao": "Confirmar sangria / reforço", "teclas": ["F2"], "id": "gaveta_confirmar"},
+            {"acao": "Selecionar aba Sangria", "teclas": ["F3"], "id": "gaveta_sangria"},
+            {"acao": "Selecionar aba Reforço", "teclas": ["F4"], "id": "gaveta_reforco"},
+        ]
+    },
+    {
+        "categoria": "Fechamento de caixa",
+        "descricao": "Atalhos do fechamento e do resumo do caixa.",
+        "itens": [
+            {"acao": "Confirmar fechamento de caixa", "teclas": ["F2"], "id": "fechar_confirmar"},
+            {"acao": "Reimprimir resumo do fechamento", "teclas": ["F6"], "id": "resumo_reimprimir"},
+            {"acao": "Finalizar resumo do fechamento", "teclas": ["Enter"], "id": "resumo_finalizar"},
+        ]
+    },
+    {
+        "categoria": "Configurações e Atalhos",
+        "descricao": "Atalhos das telas de Configurações e Guia de Atalhos.",
+        "itens": [
+            {"acao": "Aba anterior em Configurações", "teclas": ["F3"], "id": "cfg_aba_ant"},
+            {"acao": "Próxima aba em Configurações", "teclas": ["F4"], "id": "cfg_aba_prox"},
+            {"acao": "Buscar na tela de Atalhos", "teclas": ["Ctrl", "+", "F"], "id": "atalhos_buscar"},
+            {"acao": "Restaurar atalhos padrão", "teclas": ["F2"], "id": "atalhos_restaurar"},
+        ]
+    },
+    {
+        "categoria": "Área administrativa",
+        "descricao": "Atalhos de cadastros de produtos, cupons, compras, clientes, relatórios e finanças.",
+        "itens": [
+            {"acao": "Novo cadastro / lançamento na tela ativa", "teclas": ["F2"], "id": "admin_novo"},
+            {"acao": "Focar campo de busca na lista ativa", "teclas": ["Ctrl", "+", "F"], "id": "admin_buscar"},
+        ]
+    },
+    {
+        "categoria": "Clientes e Cadastro de Cliente",
+        "descricao": "Atalhos do modal de seleção e da tela de cadastro/edição de cliente.",
+        "itens": [
+            {"acao": "Inserir um novo cliente (no modal de clientes)", "teclas": ["Insert"], "id": "janela_cli_novo"},
             {"acao": "Salvar o cliente", "teclas": ["F2"], "id": "salvar_cliente"},
             {"acao": "Salvar e selecionar o cliente", "teclas": ["F3"], "id": "salvar_sel_cliente"},
-        ]
-    },
-    {
-        "categoria": "Vendas delivery",
-        "descricao": "Esta é a tela de listagem de pedidos delivery.",
-        "itens": [
-            {"acao": "Edita o pedido", "teclas": ["F3"], "id": "edita_pedido"},
-            {"acao": "Aceita o pedido", "teclas": ["F2"], "id": "aceita_pedido"},
-            {"acao": "Alterar Status", "teclas": ["F2"], "id": "alterar_status"},
-            {"acao": "Confirma o recebimento do pedido", "teclas": ["F8"], "id": "confirma_recebimento"},
-            {"acao": "Abrir os detalhes do pedido", "teclas": ["Enter"], "id": "detalhes_pedido"},
-            {"acao": "Cancela pedido", "teclas": ["Ctrl", "+", "Del"], "id": "cancela_pedido"},
-            {"acao": "Alterna entre Informações / Produtos", "teclas": ["Tab"], "id": "alterna_info_prod"},
-            {"acao": "Foca no campo de busca", "teclas": ["Tab"], "id": "foca_busca_delivery"},
-            {"acao": "Confirma edição do pedido", "teclas": ["Insert"], "id": "confirma_edicao_pedido"},
-        ]
-    },
-    {
-        "categoria": "Consumos Pendentes",
-        "descricao": "Esta é a tela de consumos pendentes para integração TAP.",
-        "itens": [
-            {"acao": "Alterna entre Consumos e Pedidos", "teclas": ["Tab"], "id": "alterna_consumos"},
-            {"acao": "Gera venda do consumo", "teclas": ["F6"], "id": "gera_venda_consumo"},
-            {"acao": "Aplica desconto ao consumo", "teclas": ["Ctrl", "+", "D"], "id": "desconto_consumo"},
-        ]
-    },
-    {
-        "categoria": "Painel de Senha",
-        "descricao": "Esta é a tela do painel de senha.",
-        "itens": [
-            {"acao": "Abrir em Tela Cheia", "teclas": ["F11"], "id": "senha_fullscreen"},
-            {"acao": "Alternar entre Colunas", "teclas": ["Tab"], "id": "senha_colunas"},
-        ]
-    },
-    {
-        "categoria": "Janela de Produtos/Combos",
-        "descricao": "Está é a modal de edição de produto/combo.",
-        "itens": [
-            {"acao": "Ir para o próximo produto", "teclas": ["F5"], "id": "prod_proximo"},
-            {"acao": "Ir para o produto anterior", "teclas": ["F6"], "id": "prod_anterior"},
-            {"acao": "Editar quantidade", "teclas": ["Ctrl", "+", "U"], "id": "prod_qtd"},
-        ]
-    },
-    {
-        "categoria": "Janela de clientes",
-        "descricao": "Está é a modal de seleção de cliente.",
-        "itens": [
-            {"acao": "Inserir um novo cliente", "teclas": ["Insert"], "id": "janela_cli_novo"},
-            {"acao": "Mudar para modo delivery", "teclas": ["F5"], "id": "janela_cli_delivery"},
-            {"acao": "Mudar para modo retirada", "teclas": ["F6"], "id": "janela_cli_retirada"},
-        ]
-    },
-    {
-        "categoria": "Barra superior do KDS",
-        "descricao": "Esta barra só é visível no KDS.",
-        "itens": [
-            {"acao": "Alterna entre cozinha e balcão do KDS", "teclas": ["Tab"], "id": "kds_alternar"},
         ]
     },
 ]
@@ -229,6 +188,8 @@ def _save_custom_shortcuts(data: dict):
     try:
         with open(ATALHOS_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
+        from data.cloud_sync import mark_collection_dirty
+        mark_collection_dirty("atalhos")
     except Exception:
         pass
     _notify_listeners()

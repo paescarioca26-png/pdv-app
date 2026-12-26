@@ -4,10 +4,10 @@
 ; ============================================================
 
 #define AppName    "PDV - Caixa Pães Carioca"
-#define AppVersion "1.0.22"
-#define AppPublisher "PaoCariocaPdv"
+#define AppVersion "1.0.42"
+#define AppPublisher "paescarioca26-png"
 #define AppExeName "PDV.exe"
-#define AppURL "https://github.com/PaoCariocaPdv/pdv-app"
+#define AppURL "https://github.com/paescarioca26-png/pdv-app"
 
 [Setup]
 AppId={{A1B2C3D4-E5F6-7890-ABCD-EF1234567890}
@@ -25,8 +25,8 @@ LicenseFile=
 OutputDir=installer
 OutputBaseFilename=PDV_Setup_v{#AppVersion}
 SetupIconFile=icon.ico
-Compression=lzma2/ultra64
-SolidCompression=yes
+Compression=lzma2/fast
+SolidCompression=no
 WizardStyle=modern
 WizardResizable=no
 DisableWelcomePage=no
@@ -34,6 +34,7 @@ DisableDirPage=no
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=commandline
+CloseApplications=force
 UninstallDisplayIcon={app}\{#AppExeName}
 UninstallDisplayName={#AppName}
 VersionInfoVersion={#AppVersion}
@@ -48,7 +49,8 @@ Name: "desktopicon"; Description: "Criar atalho na Área de Trabalho"; GroupDesc
 Name: "startmenuicon"; Description: "Criar atalho no Menu Iniciar"; GroupDescription: "Atalhos:"; Flags: checkedonce
 
 [Files]
-Source: "dist\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\PDV\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\PDV\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
