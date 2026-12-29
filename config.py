@@ -5,7 +5,7 @@ Configurações globais do aplicativo — Sistema de Cores e Tipografia Padroniz
 
 # Informações do App
 APP_NAME = "PDV - Caixa Pães Carioca"
-APP_VERSION = "1.0.46"
+APP_VERSION = "1.0.47"
 
 # GitHub — usado pelo auto-updater
 GITHUB_USER = "paescarioca26-png"

@@ -906,25 +906,18 @@ class AreaAdminPage(tk.Frame):
         self._hdr_prod_search_is_ph = is_ph
 
         def _redraw_sbox(w: int | None = None):
+            from components.ui_primitives import draw_h3slice_box
             sw = int(w or cv.winfo_width() or 520)
             if sw < 120:
                 sw = 520
-            cv.delete("all")
+            self._hdr_prod_search_w = sw
             focused = self._hdr_prod_search_focus
             bcol = _hex_to_rgba("#14532D" if focused else "#CBD5E1")
             bpx = 1.3 if focused else 1.15
-            key = ("sbox", sw, focused)
-            if key not in self._hdr_prod_search_refs:
-                if len(self._hdr_prod_search_refs) > 24:
-                    self._hdr_prod_search_refs.clear()
-                self._hdr_prod_search_refs[key] = ImageTk.PhotoImage(
-                    _make_box_pil(sw, 38, 9, (255, 255, 255, 255), bcol, border_px=bpx),
-                    master=cv,
-                )
-            cv.create_image(0, 0, image=self._hdr_prod_search_refs[key], anchor="nw")
+            draw_h3slice_box(cv, sw, 38, 9, (255, 255, 255, 255), bcol, bpx, self._hdr_prod_search_refs)
             cv.create_image(sw - 14, 19, image=self._ico_search, anchor="e")
 
-        cv.bind("<Configure>", lambda e: _redraw_sbox(e.width))
+        cv.bind("<Configure>", lambda e: _redraw_sbox(e.width) if e.width != self._hdr_prod_search_w else None)
         ent = tk.Entry(
             cv,
             textvariable=sv,
@@ -975,6 +968,7 @@ class AreaAdminPage(tk.Frame):
             _redraw_sbox()
 
         self._reset_prod_header_search = _reset_search
+        cv._redraw = _redraw_sbox
         _redraw_sbox(520)
 
     def _get_hdr_cta_img(self, text: str, hovered: bool):
@@ -1614,14 +1608,8 @@ class AreaAdminPage(tk.Frame):
                     pop_w_ref = int(getattr(active_gv, "_period_pop_w", 432))
                     cb(None, anchor_override=(ch.winfo_rootx() + sx + sw_s - pop_w_ref, ch.winfo_rooty() + sy + sh_s + 8))
             elif self._active_item == "produtos" and getattr(self, "_produtos_view", None) is not None:
-                fv = getattr(self._produtos_view, "_form_view", None)
-                if self._produtos_view.is_form_open() and fv is not None and hasattr(fv, "_cv"):
-                    cw = int(self.winfo_width() or w or 0)
-                    if cw > 240:
-                        if hasattr(fv._cv, "refresh_scrollregion"):
-                            fv._cv.refresh_scrollregion()
-                        elif hasattr(fv, "_win_id"):
-                            fv._cv.itemconfig(fv._win_id, width=max(200, cw - 14))
+                if hasattr(self._produtos_view, "force_immediate_responsive_layout"):
+                    self._produtos_view.force_immediate_responsive_layout(w, h, fast_only=fast_only)
         except Exception:
             pass
 

@@ -87,9 +87,11 @@ def main():
         "name": f"PDV v{version}",
         "body": (
             f"Release v{version} — Pães Carioca PDV\n\n"
-            "- Configurações (Touch Screen, Favoritos e estabilidade das bordas ao redimensionar)\n"
-            "- Estrutura fiscal NFC-e (SEFAZ-RJ · MEI CRT 4): aba Contador Fiscal em Gestão, sincronização criptografada do Certificado A1 (.pfx), dados fiscais colapsáveis nos produtos, layout térmico 80mm e botão Gerar Nota protegido por senha\n"
-            "- Nova aba Gestão > Carteira de Cartões de Crédito: controle de fechamento/vencimento por ciclo mensal, seleção de cartão e edição em Compras, vínculo rápido e exibição em Finanças"
+            "- Subcategoria Insumo / Embalagem no cadastro de Insumos e seleção rápida em Compras\n"
+            "- Cadastro de Produto com 3 seletores colapsáveis separados (Insumo Direto no Bolo, Untar Forma e Embalagem), cada um com sua própria tabela\n"
+            "- Cálculo automático de custo unitário sem seleção manual (receita divide pelo rendimento; untagem e embalagem aplicam 1x por unidade)\n"
+            "- Bordas arredondadas consistentes nos painéis, tabelas e seletores do Cadastro de Produto\n"
+            "- Redimensionamento fluido e instantâneo ao expandir pelas laterais, maximizar ou minimizar sem sumiço nem travamento de textos"
         ),
         "draft": False,
         "prerelease": False,

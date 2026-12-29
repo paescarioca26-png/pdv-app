@@ -254,6 +254,17 @@ def _default_emb_ref(ins: dict) -> str:
     return f"1 {un}"
 
 
+def normalize_insumo_subcategoria(categoria: str, subcategoria: str | None = None) -> str:
+    """Normaliza a subcategoria do item: para 'Insumo', retorna 'Insumo' ou 'Embalagem'; demais ficam vazias."""
+    cat_norm = " ".join(str(categoria or "Insumo").split()).strip().casefold()
+    if cat_norm != "insumo":
+        return ""
+    sub_norm = " ".join(str(subcategoria or "").split()).strip().casefold()
+    if "embalag" in sub_norm:
+        return "Embalagem"
+    return "Insumo"
+
+
 def get_all_insumos(force_reload: bool = False) -> list[dict]:
     """Retorna a lista persistida de insumos para cálculo de custo de produção."""
     global _memory_insumos, _sig_insumos
@@ -282,6 +293,10 @@ def get_all_insumos(force_reload: bool = False) -> list[dict]:
                 item["embalagem_referencia"] = _default_emb_ref(item)
             if not str(item.get("categoria") or "").strip():
                 item["categoria"] = by_id_cat.get(item.get("id"), "Insumo")
+            item["subcategoria"] = normalize_insumo_subcategoria(
+                item.get("categoria"),
+                item.get("subcategoria"),
+            )
         loaded.sort(key=lambda i: _alpha_key(i.get("nome", "")))
         _memory_insumos = loaded
         _sig_insumos = _file_sig(INSUMOS_FILE) if os.path.exists(INSUMOS_FILE) else None
@@ -296,12 +311,27 @@ def save_insumo(ins_data: dict) -> dict:
     if not nome:
         raise ValueError("Informe o nome do insumo.")
     unidade = str(ins_data.get("unidade") or "g").strip() or "g"
-    emb_ref = " ".join(str(ins_data.get("embalagem_referencia") or "").split()) or _default_emb_ref(
-        {"id": ins_data.get("id"), "unidade": unidade}
-    )
-    categoria = " ".join(str(ins_data.get("categoria") or "").split()) or "Insumo"
-    custo = max(0.0, float(ins_data.get("custo_unitario") or 0.0))
     iid = str(ins_data.get("id") or "").strip()
+    existing_item = next((c for c in insumos if c.get("id") == iid), None) if iid else None
+
+    raw_emb = ins_data.get("embalagem_referencia")
+    if raw_emb is None and existing_item is not None:
+        raw_emb = existing_item.get("embalagem_referencia")
+    emb_ref = " ".join(str(raw_emb or "").split()) or _default_emb_ref(
+        {"id": iid, "unidade": unidade}
+    )
+
+    raw_cat = ins_data.get("categoria")
+    if raw_cat is None and existing_item is not None:
+        raw_cat = existing_item.get("categoria")
+    categoria = " ".join(str(raw_cat or "").split()) or "Insumo"
+
+    raw_sub = ins_data.get("subcategoria")
+    if raw_sub is None and existing_item is not None:
+        raw_sub = existing_item.get("subcategoria")
+    subcategoria = normalize_insumo_subcategoria(categoria, raw_sub)
+
+    custo = max(0.0, float(ins_data.get("custo_unitario") or 0.0))
     if not iid:
         slug = _strip_accents(nome).replace(" ", "_") or f"ins_{len(insumos) + 1}"
         existing = {str(i.get("id") or "") for i in insumos}
@@ -316,6 +346,7 @@ def save_insumo(ins_data: dict) -> dict:
         "unidade": unidade,
         "embalagem_referencia": emb_ref,
         "categoria": categoria,
+        "subcategoria": subcategoria,
         "custo_unitario": round(custo, 6),
     }
     updated = False
@@ -457,11 +488,17 @@ def save_produto(prod_data: dict) -> dict:
             apl = str(ins.get("aplicacao") or "receita").strip().lower()
             if apl not in ("receita", "unidade"):
                 apl = "receita"
+            uso_tipo = str(ins.get("uso_tipo") or "").strip().lower()
+            if uso_tipo not in ("receita", "unta_forma", "embalagem"):
+                uso_tipo = "unidade" if apl == "unidade" else "receita"
+                if uso_tipo == "unidade":
+                    uso_tipo = "embalagem" if "embalag" in str(ins.get("nome") or "").casefold() else "unta_forma"
             insumos_clean.append({
                 "insumo_id": str(ins.get("insumo_id") or "").strip(),
                 "nome": str(ins.get("nome") or "").strip(),
                 "unidade": str(ins.get("unidade") or "g").strip(),
                 "aplicacao": apl,
+                "uso_tipo": uso_tipo,
                 "quantidade": round(q, 4),
                 "custo_unitario": round(cu, 6),
                 "subtotal": sub,

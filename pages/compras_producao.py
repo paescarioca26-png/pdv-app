@@ -1703,6 +1703,7 @@ class ComprasProducaoView(tk.Frame):
                         "unidade": meta["unidade"],
                         "embalagem_referencia": meta.get("embalagem_referencia"),
                         "categoria": meta.get("categoria"),
+                        "subcategoria": meta.get("subcategoria"),
                         "custo_unitario": float(it["custo_unitario"]),
                     })
             _close()

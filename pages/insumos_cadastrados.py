@@ -13,6 +13,7 @@ from config import COLORS
 from data.produtos_db import (
     delete_insumo,
     get_all_insumos,
+    normalize_insumo_subcategoria,
     save_insumo,
 )
 from pages.area_admin import (
@@ -539,7 +540,8 @@ class InsumosCadastradosView(tk.Frame):
             out = []
             for ins in self._all_insumos:
                 hay = _norm_text(
-                    f"{ins.get('nome', '')} {ins.get('unidade', '')} {ins.get('embalagem_referencia', '')} {ins.get('categoria', '')}"
+                    f"{ins.get('nome', '')} {ins.get('unidade', '')} {ins.get('embalagem_referencia', '')} "
+                    f"{ins.get('categoria', '')} {ins.get('subcategoria', '')}"
                 )
                 if q in hay:
                     out.append(ins)
@@ -553,10 +555,10 @@ class InsumosCadastradosView(tk.Frame):
 
     def _col_positions(self, cw: int):
         x_nom = 16
-        x_uni = int(cw * 0.31)
-        x_emb = int(cw * 0.415)
-        x_cat = int(cw * 0.605)
-        x_cus = int(cw * 0.775)
+        x_uni = int(cw * 0.305)
+        x_emb = int(cw * 0.405)
+        x_cat = int(cw * 0.585)
+        x_cus = int(cw * 0.785)
         x_act = cw - 16
         return x_nom, x_uni, x_emb, x_cat, x_cus, x_act
 
@@ -618,12 +620,15 @@ class InsumosCadastradosView(tk.Frame):
             un_str = str(ins.get("unidade") or "g")
             emb_str = str(ins.get("embalagem_referencia") or f"1 {un_str}")
             cat_str = str(ins.get("categoria") or "Insumo")
+            sub_str = normalize_insumo_subcategoria(cat_str, ins.get("subcategoria"))
+            cat_disp = f"{cat_str} • {sub_str}" if sub_str else cat_str
+            cat_fill = "#0F766E" if sub_str == "Embalagem" else "#334155"
             cus_str = _format_custo_unit(float(ins.get("custo_unitario") or 0.0), un_str)
 
             cv.create_text(x_nom, cy, text=nom_str, font=f_nom, fill="#0B1B33", anchor="w")
             cv.create_text(x_uni, cy, text=un_str, font=f_txt, fill="#334155", anchor="w")
             cv.create_text(x_emb, cy, text=emb_str, font=f_txt, fill="#334155", anchor="w")
-            cv.create_text(x_cat, cy, text=cat_str, font=f_txt, fill="#334155", anchor="w")
+            cv.create_text(x_cat, cy, text=cat_disp, font=f_txt, fill=cat_fill, anchor="w")
             cv.create_text(x_cus, cy, text=cus_str, font=f_cus, fill="#0B1B33", anchor="w")
 
             hov_b = (self._hover_btn == idx)
@@ -817,6 +822,8 @@ class InsumosCadastradosView(tk.Frame):
         nome = str(ins.get("nome") or "insumo").strip()
         emb = str(ins.get("embalagem_referencia") or f"1 {ins.get('unidade') or 'g'}").strip()
         cat = str(ins.get("categoria") or "Insumo").strip()
+        sub = normalize_insumo_subcategoria(cat, ins.get("subcategoria"))
+        cat_meta_txt = f"Categoria: {cat} • {sub}" if sub else f"Categoria: {cat}"
 
         def _do_del():
             delete_insumo(ins.get("id"))
@@ -832,7 +839,7 @@ class InsumosCadastradosView(tk.Frame):
             title="Excluir produto cadastrado?",
             card_title=nome,
             card_badge=emb,
-            card_meta_left=f"Categoria: {cat}",
+            card_meta_left=cat_meta_txt,
             card_meta_right="Cadastro de compras",
         )
 
@@ -846,8 +853,11 @@ class InsumosCadastradosView(tk.Frame):
         rx, ry, rw, rh = top.winfo_rootx(), top.winfo_rooty(), top.winfo_width(), top.winfo_height()
 
         is_edit = ins is not None
+        cur_cat = str((ins or {}).get("categoria") or "Insumo").strip() or "Insumo"
+        cur_sub = normalize_insumo_subcategoria("Insumo", (ins or {}).get("subcategoria"))
+        is_insumo_cat = (cur_cat.casefold() == "insumo")
         w = min(504, max(420, rw - 32))
-        h = 310
+        h = 378 if is_insumo_cat else 310
 
         scrim = tk.Toplevel(top)
         scrim.overrideredirect(True)
@@ -870,24 +880,28 @@ class InsumosCadastradosView(tk.Frame):
         self._admin._active_modal = dlg
         self._admin._active_scrim = scrim
 
-        bg_img = _make_box_img(
-            w, h, radius=14, fill_rgba=(255, 255, 255, 255),
-            border_rgba=_hex_to_rgba("#CBD5E1"), border_px=1.0, master=dlg,
-        )
+        def _make_modal_bg(hh: int):
+            return _make_box_img(
+                w, hh, radius=14, fill_rgba=(255, 255, 255, 255),
+                border_rgba=_hex_to_rgba("#CBD5E1"), border_px=1.0, master=dlg,
+            )
+
+        bg_img = _make_modal_bg(h)
         dlg._bg_ref = bg_img
 
         bg_cv = tk.Canvas(dlg, width=w, height=h, bg="#FFFFFF", bd=0, highlightthickness=0)
         bg_cv.pack(fill="both", expand=True)
-        bg_cv.create_image(0, 0, image=bg_img, anchor="nw")
+        bg_img_id = bg_cv.create_image(0, 0, image=bg_img, anchor="nw")
 
         content = tk.Frame(bg_cv, bg="#FFFFFF")
-        bg_cv.create_window((6, 6), window=content, width=w - 12, height=h - 12, anchor="nw")
+        content_win_id = bg_cv.create_window((6, 6), window=content, width=w - 12, height=h - 12, anchor="nw")
 
         sel_un_ref = [None]
         sel_cat_ref = [None]
+        sel_sub_ref = [None]
 
         def _cancel():
-            for sr in (sel_un_ref[0], sel_cat_ref[0]):
+            for sr in (sel_un_ref[0], sel_cat_ref[0], sel_sub_ref[0]):
                 if sr is not None:
                     try:
                         sr.close_popup()
@@ -1011,7 +1025,6 @@ class InsumosCadastradosView(tk.Frame):
             ("Limpeza", "Limpeza"),
             ("Outros", "Outros"),
         ]
-        cur_cat = str((ins or {}).get("categoria") or "Insumo").strip() or "Insumo"
         if all(k != cur_cat for k, _ in cat_opts):
             cat_opts.insert(0, (cur_cat, cur_cat))
 
@@ -1028,7 +1041,54 @@ class InsumosCadastradosView(tk.Frame):
         sel_cat.pack(fill="x")
         sel_cat_ref[0] = sel_cat
 
-        tk.Frame(content, bg="#E2E8F0", height=1).pack(fill="x", padx=20, pady=(0, 12))
+        # ── Linha 3 (visível quando Categoria == Insumo): Subcategoria * ──────
+        r3 = tk.Frame(content, bg="#FFFFFF")
+        _CrispText(r3, text="Subcategoria *", font=_get_font(9), fg="#475569", bg="#FFFFFF").pack(anchor="w", pady=(0, 3))
+        sel_sub = _RoundedSelect(
+            r3,
+            options=[
+                ("Insumo", "Insumo"),
+                ("Embalagem", "Embalagem"),
+            ],
+            selected_key=cur_sub,
+            height=36,
+            radius=8,
+        )
+        sel_sub.pack(fill="x")
+        sel_sub_ref[0] = sel_sub
+
+        sep_bot = tk.Frame(content, bg="#E2E8F0", height=1)
+        sep_bot.pack(fill="x", padx=20, pady=(0, 12))
+
+        modal_state = {"h": h, "shown": False}
+
+        def _sync_subcat_row(cat_val: str | None = None):
+            cv_cat = str(cat_val if cat_val is not None else (sel_cat.get() or "Insumo")).strip().casefold()
+            show_sub = (cv_cat == "insumo")
+            if show_sub:
+                if not r3.winfo_manager():
+                    r3.pack(fill="x", padx=20, pady=(0, 14), before=sep_bot)
+            else:
+                if r3.winfo_manager():
+                    r3.pack_forget()
+            new_h = 378 if show_sub else 310
+            if new_h != modal_state["h"]:
+                modal_state["h"] = new_h
+                nbg = _make_modal_bg(new_h)
+                dlg._bg_ref = nbg
+                bg_cv.configure(height=new_h)
+                bg_cv.itemconfig(bg_img_id, image=nbg)
+                bg_cv.itemconfig(content_win_id, height=new_h - 12)
+                if modal_state["shown"]:
+                    nx = max(rx + 8, rx + (rw - w) // 2)
+                    ny = max(ry + 8, ry + (rh - new_h) // 2)
+                    dlg.geometry(f"{w}x{new_h}+{nx}+{ny}")
+                    dlg.update_idletasks()
+                    _clip_popup_rounded(dlg, w, new_h, radius=14)
+
+        sel_cat._on_change = lambda val: _sync_subcat_row(val)
+        if is_insumo_cat:
+            r3.pack(fill="x", padx=20, pady=(0, 14), before=sep_bot)
 
         # ── Rodapé: [Cancelar] [Salvar Insumo] ───────────────────────────────
         foot = tk.Frame(content, bg="#FFFFFF")
@@ -1052,6 +1112,7 @@ class InsumosCadastradosView(tk.Frame):
             else:
                 emb = raw_qtd
             cat = sel_cat.get() or "Insumo"
+            sub = normalize_insumo_subcategoria(cat, sel_sub.get())
             cu = float((ins or {}).get("custo_unitario") or 0.0)
 
             save_insumo({
@@ -1060,6 +1121,7 @@ class InsumosCadastradosView(tk.Frame):
                 "unidade": un,
                 "embalagem_referencia": emb,
                 "categoria": cat,
+                "subcategoria": sub,
                 "custo_unitario": cu,
             })
             _cancel()
@@ -1101,5 +1163,6 @@ class InsumosCadastradosView(tk.Frame):
 
         inp_qtd._ent.bind("<Return>", lambda _e: (_save(), "break")[1])
 
-        reveal_rounded_modal(dlg, scrim, top, w, h, x, y, radius=14)
+        reveal_rounded_modal(dlg, scrim, top, w, modal_state["h"], x, y, radius=14)
+        modal_state["shown"] = True
         inp_nome.focus_input()

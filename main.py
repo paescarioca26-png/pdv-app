@@ -1479,13 +1479,14 @@ class PDVApp(ctk.CTk):
         try:
             self.tk.call("wm", "geometry", self._w, f"{w}x{h}+{x}+{y}")
             self._normal_geom = f"{w}x{h}+{x}+{y}"
-            flags = _tkinter.WINDOW_EVENTS | _tkinter.IDLE_EVENTS | _tkinter.DONT_WAIT
-            n = 0
-            while self.tk.dooneevent(flags) and n < 120:
-                n += 1
             if getattr(self, "_in_native_resize", False):
                 self._force_current_page_layout(w - 64, h - 46, fast_only=True)
-                self.update_idletasks()
+            self.update_idletasks()
+            flags = _tkinter.WINDOW_EVENTS | _tkinter.DONT_WAIT
+            n = 0
+            while self.tk.dooneevent(flags) and n < 240:
+                n += 1
+            self.update_idletasks()
         finally:
             self._last_drag_time = time.perf_counter()
             self._in_drag_update = False
@@ -1645,6 +1646,10 @@ class PDVApp(ctk.CTk):
             self.deiconify()
             self.lift()
             self.update_idletasks()
+            w = int(self.winfo_width() or 0)
+            h = int(self.winfo_height() or 0)
+            if w > 400 and h > 300:
+                self._force_current_page_layout(w - 64, h - 46, fast_only=False)
         except Exception:
             pass
 
