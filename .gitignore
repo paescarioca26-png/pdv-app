@@ -21,6 +21,12 @@ installer/
 firebase_credentials.json
 *.json.bak
 data/*.json
+data/*.pfx
+data/*.p12
+data/device_id.txt
+*.pfx
+*.p12
+Plano_Desenvolvimento_NFCe_PDV.pdf
 
 # Temporarios e capturas de teste
 scratch/

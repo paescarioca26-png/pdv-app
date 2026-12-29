@@ -2566,22 +2566,12 @@ class UltimasVendasPage(ctk.CTkFrame):
             return
 
         if action == "gerar_nota":
-            from components.notas_cupom import build_nota_from_venda, print_nota_html, show_nota_preview_modal
-            tipo_nota, dados_nota = build_nota_from_venda(venda)
-            is_orc = is_orcamento_record(venda)
-
-            def _after_print():
-                print_nota_html(tipo_nota, dados_nota, open_browser=True)
-                if not is_orc and codigo:
-                    emitir_nota_fiscal(codigo)
-                    self.refresh_vendas()
-
-            show_nota_preview_modal(
+            from components.notas_cupom import open_gerar_nota_dialog
+            open_gerar_nota_dialog(
                 self,
-                tipo_nota,
-                dados_nota,
+                venda,
                 app=self._app,
-                on_print_fn=_after_print,
+                on_done_fn=self.refresh_vendas,
             )
 
         elif action == "relatorio":

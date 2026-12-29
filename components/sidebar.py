@@ -73,6 +73,8 @@ class Sidebar(tk.Frame):
     SUB_ITEMS_ADMIN_GESTAO = [
         {"id": "admin_relatorios", "label": "Relatórios"},
         {"id": "admin_financas",   "label": "Finanças"},
+        {"id": "admin_carteira",   "label": "Carteira"},
+        {"id": "admin_contador",   "label": "Contador"},
     ]
 
     SUB_ITEMS_ADMIN_ADMINISTRACAO = [
@@ -84,7 +86,7 @@ class Sidebar(tk.Frame):
     ADMIN_PAGE_IDS = (
         "admin_produtos", "admin_cupons", "admin_compras",
         "admin_clientes", "admin_resumo_clientes", "admin_extrato_pagamentos",
-        "admin_relatorios", "admin_financas",
+        "admin_relatorios", "admin_financas", "admin_carteira", "admin_contador",
         "admin_usuarios", "admin_pdvs", "admin_historico_login",
     )
 
@@ -932,7 +934,7 @@ class Sidebar(tk.Frame):
                     is_gestao_grp = (hid == "admin_gestao_grp")
                     is_adm_grp = (hid == "admin_administracao_grp")
                     if is_gestao_grp:
-                        grp_active = self.active_page in ("admin_relatorios", "admin_financas")
+                        grp_active = self.active_page in ("admin_relatorios", "admin_financas", "admin_contador")
                         ico_pair = self._admin_gestao_ico
                         is_open_grp = self._admin_gestao_open
                     elif is_adm_grp:
@@ -1088,7 +1090,7 @@ class Sidebar(tk.Frame):
                 if (self.winfo_height() or 800) < 920:
                     self._admin_gestao_open = False
                     self._admin_administracao_open = False
-            elif page_id in ("admin_relatorios", "admin_financas"):
+            elif page_id in ("admin_relatorios", "admin_financas", "admin_contador"):
                 self._admin_gestao_open = True
                 if (self.winfo_height() or 800) < 920:
                     self._admin_cliente_open = False

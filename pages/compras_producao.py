@@ -700,7 +700,7 @@ class ComprasProducaoView(tk.Frame):
         scr_bx2 = self._tbl_cv.winfo_rootx() + bx2
         scr_by2 = self._tbl_cv.winfo_rooty() + int(by2 - self._tbl_cv.canvasy(0))
 
-        box_w, box_h = 148, 84
+        box_w, box_h = 148, 120
         top_win = self.winfo_toplevel()
         pop = tk.Toplevel(self)
         pop.withdraw()
@@ -718,8 +718,9 @@ class ComprasProducaoView(tk.Frame):
             border_rgba=_hex_to_rgba("#CBD5E1"), border_px=1.0, master=pop,
         )
         hov_det = _make_box_img(box_w - 12, 34, radius=7, fill_rgba=_hex_to_rgba("#F5F4F0"), master=pop)
+        hov_ed = _make_box_img(box_w - 12, 34, radius=7, fill_rgba=_hex_to_rgba("#EFF6FF"), master=pop)
         hov_del = _make_box_img(box_w - 12, 34, radius=7, fill_rgba=_hex_to_rgba("#FEF2F2"), master=pop)
-        pop._refs = [bg_img, hov_det, hov_del]
+        pop._refs = [bg_img, hov_det, hov_ed, hov_del]
 
         ax = max(12, scr_bx2 - box_w)
         ay = scr_by2 + 4
@@ -732,6 +733,7 @@ class ComprasProducaoView(tk.Frame):
 
         items = [
             ("Detalhes", "#0F172A", hov_det, lambda c=comp: (self.close_active_popups(), self.open_detalhes_modal(c))),
+            ("Editar", "#1D4ED8", hov_ed, lambda c=comp: (self.close_active_popups(), self.open_nova_compra_modal(c))),
             ("Excluir", "#B91C1C", hov_del, lambda c=comp: (self.close_active_popups(), self._delete_compra(c))),
         ]
         f_item = _get_font(9.75)
@@ -945,7 +947,12 @@ class ComprasProducaoView(tk.Frame):
         is_edit = compra is not None
         cod_init = str((compra or {}).get("codigo") or get_next_compra_codigo()).strip()
         w = min(820, max(540, rw - 32))
-        base_no_tbl_h = 342
+        from data.carteira_db import compute_card_invoice_dates, format_cartao_label, get_all_cartoes, get_principal_cartao
+        carteira_cards = get_all_cartoes(force_reload=True, include_inactive=False)
+        cards_by_id = {str(c["id"]): c for c in carteira_cards}
+        init_pag = (compra or {}).get("pagamento") or "Crédito"
+        is_init_cred = ("créd" in str(init_pag).lower() or "cred" in str(init_pag).lower())
+        base_no_tbl_h = 386 if is_init_cred else 342
         itens_list = [dict(it) for it in ((compra or {}).get("itens") or [])]
 
         def _calc_tbl_h(n_items: int) -> int:
@@ -1023,10 +1030,11 @@ class ComprasProducaoView(tk.Frame):
         # Forward declarations para _close limpar dropdowns
         sel_pag_ref = [None]
         sel_ins_ref = [None]
+        sel_card_ref = [None]
 
         def _close():
             _close_cal()
-            for sr in (sel_pag_ref[0], sel_ins_ref[0]):
+            for sr in (sel_pag_ref[0], sel_ins_ref[0], sel_card_ref[0]):
                 if sr is not None:
                     try:
                         sr.close_popup()
@@ -1241,12 +1249,82 @@ class ComprasProducaoView(tk.Frame):
         sel_pag = _RoundedSelect(
             c3,
             options=[("Crédito", "Crédito"), ("Dinheiro", "Dinheiro")],
-            selected_key=(compra or {}).get("pagamento") or "Crédito",
+            selected_key=init_pag,
             height=36,
             radius=8,
         )
         sel_pag.pack(fill="x")
         sel_pag_ref[0] = sel_pag
+
+        # ── Seletor de Cartão da Carteira & Previsão de Fatura (quando Crédito) ─
+        card_row = tk.Frame(content, bg="#EFF6FF", highlightbackground="#BFDBFE", highlightthickness=1)
+        card_in = tk.Frame(card_row, bg="#EFF6FF")
+        card_in.pack(fill="x", padx=12, pady=7)
+
+        if carteira_cards:
+            card_opts = [(str(c["id"]), format_cartao_label(c)) for c in carteira_cards]
+            init_cid = str((compra or {}).get("cartao_id") or "")
+            if init_cid not in cards_by_id:
+                pri_c = get_principal_cartao()
+                init_cid = str(pri_c["id"]) if pri_c else card_opts[0][0]
+            tk.Label(card_in, text="Cartão (Carteira):", font=_get_font(8.6, "bold"), fg="#1E3A8A", bg="#EFF6FF").pack(side="left", padx=(0, 8))
+            sel_card = _RoundedSelect(
+                card_in,
+                options=card_opts,
+                selected_key=init_cid,
+                height=30,
+                radius=8,
+                bg_outer="#EFF6FF",
+            )
+            sel_card.configure(width=220)
+            sel_card.pack(side="left")
+            sel_card_ref[0] = sel_card
+        else:
+            sel_card = None
+
+        lbl_card_info = tk.Label(
+            card_in,
+            text="",
+            font=_get_font(8.6, "semibold"),
+            fg="#1D4ED8",
+            bg="#EFF6FF",
+            anchor="w",
+        )
+        lbl_card_info.pack(side="left", fill="x", expand=True, padx=(12, 0))
+
+        card_calc_state = {"venc": str((compra or {}).get("data_vencimento") or ""), "fatura_ym": str((compra or {}).get("fatura_ym") or "")}
+
+        def _refresh_card_row(*_):
+            pag_v = (sel_pag.get() or "Crédito").lower()
+            is_c = ("créd" in pag_v or "cred" in pag_v)
+            if is_c:
+                if not card_row.winfo_manager():
+                    card_row.pack(fill="x", padx=20, pady=(0, 10), before=add_cv)
+                if carteira_cards and sel_card is not None:
+                    c_obj = cards_by_id.get(sel_card.get()) or get_principal_cartao() or carteira_cards[0]
+                    dt_c = _parse_date_br(dt_var.get().strip()) or datetime.date.today()
+                    calc = compute_card_invoice_dates(c_obj, dt_c)
+                    card_calc_state["venc"] = calc["data_vencimento_str"]
+                    card_calc_state["fatura_ym"] = calc["fatura_ym"]
+                    lbl_card_info.configure(
+                        text=(
+                            f"Entra na {calc['ciclo_label']} (compras até {calc['data_limite_compra_str']}) "
+                            f"· Vence em {calc['data_vencimento_str']}"
+                        ),
+                        fg="#1D4ED8" if calc.get("ciclo_tipo") == "atual" else "#B45309",
+                    )
+                else:
+                    card_calc_state["venc"] = dt_var.get().strip() or datetime.date.today().strftime("%d/%m/%Y")
+                    card_calc_state["fatura_ym"] = ""
+                    lbl_card_info.configure(
+                        text="Nenhum cartão cadastrado em Gestão > Carteira — cadastre para calcular o vencimento automático.",
+                        fg="#92400E",
+                    )
+            else:
+                if card_row.winfo_manager():
+                    card_row.pack_forget()
+                card_calc_state["venc"] = dt_var.get().strip() or datetime.date.today().strftime("%d/%m/%Y")
+                card_calc_state["fatura_ym"] = ""
 
         # ── Bloco arredondado creme para inclusão de item ────────────────────
         ins_db = get_all_insumos(force_reload=True)
@@ -1394,7 +1472,10 @@ class ComprasProducaoView(tk.Frame):
         modal_size_state = {"h": h, "tbl_h": cur_tbl_h, "shown": False}
 
         def _sync_modal_size(new_tbl_h: int):
-            new_h = base_no_tbl_h + new_tbl_h
+            pag_v = (sel_pag.get() or "Crédito").lower()
+            is_c = ("créd" in pag_v or "cred" in pag_v)
+            eff_base = 386 if is_c else 342
+            new_h = eff_base + new_tbl_h
             if new_tbl_h != modal_size_state["tbl_h"]:
                 modal_size_state["tbl_h"] = new_tbl_h
                 tbl_wrap.configure(height=new_tbl_h)
@@ -1410,6 +1491,12 @@ class ComprasProducaoView(tk.Frame):
                     dlg.geometry(f"{w}x{new_h}+{max(0, nx)}+{max(0, ny)}")
                     dlg.update_idletasks()
                     _clip_popup_rounded(dlg, w, new_h, radius=14)
+
+        sel_pag._on_change = lambda _v: (_refresh_card_row(), _sync_modal_size(modal_size_state["tbl_h"]))
+        if sel_card is not None:
+            sel_card._on_change = lambda _v: _refresh_card_row()
+        dt_var.trace_add("write", lambda *_: _refresh_card_row())
+        _refresh_card_row()
 
         tk.Frame(content, bg="#E2E8F0", height=1).pack(fill="x", padx=20, pady=(0, 10))
 
@@ -1590,14 +1677,22 @@ class ComprasProducaoView(tk.Frame):
                 return
 
             cod_val = inp_cod.get().strip().upper() or cod_init
+            pag_val = sel_pag.get() or "Crédito"
+            is_c_save = ("créd" in pag_val.lower() or "cred" in pag_val.lower())
+            sel_card_obj = cards_by_id.get(sel_card.get()) if (is_c_save and sel_card is not None) else None
             payload = {
                 "id": (compra or {}).get("id"),
                 "codigo": cod_val,
                 "data": dt_s,
                 "fornecedor": forn,
-                "pagamento": sel_pag.get() or "Crédito",
+                "pagamento": pag_val,
                 "itens": itens_list,
             }
+            if sel_card_obj is not None:
+                payload["cartao_id"] = sel_card_obj["id"]
+                payload["cartao_nome"] = format_cartao_label(sel_card_obj)
+                payload["data_vencimento"] = card_calc_state["venc"]
+                payload["fatura_ym"] = card_calc_state["fatura_ym"]
             saved = save_compra(payload)
             for it in itens_list:
                 meta = ins_map.get(it.get("insumo_id"))
@@ -1718,9 +1813,14 @@ class ComprasProducaoView(tk.Frame):
             fg="#0B1B33",
             bg="#FFFFFF",
         ).pack(anchor="w")
+        det_sub = f"Data: {comp.get('data', '')}  •  Pagamento: {comp.get('pagamento', '')}"
+        if comp.get("cartao_nome"):
+            det_sub += f" ({comp.get('cartao_nome')})"
+        if comp.get("data_vencimento") and comp.get("data_vencimento") != comp.get("data"):
+            det_sub += f"  •  Vencimento: {comp.get('data_vencimento')}"
         _CrispText(
             hdr_l,
-            text=f"Data: {comp.get('data', '')}  •  Pagamento: {comp.get('pagamento', '')}",
+            text=det_sub,
             font=_get_font(9),
             fg="#64748B",
             bg="#FFFFFF",

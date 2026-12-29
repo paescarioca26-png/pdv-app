@@ -349,24 +349,8 @@ class FinalVendaPage(ctk.CTkFrame):
         self._nav("delivery")
 
     def _on_gerar_nota(self):
-        from components.notas_cupom import build_nota_from_venda, print_nota_html, show_nota_preview_modal
-        from data.vendas_db import emitir_nota_fiscal, is_orcamento_record
-
-        tipo_nota, dados = build_nota_from_venda(self._sale_data)
-        cod = str(self._sale_data.get("codigo") or "")
-
-        def _after_print():
-            print_nota_html(tipo_nota, dados, open_browser=True)
-            if cod and not is_orcamento_record(self._sale_data):
-                emitir_nota_fiscal(cod)
-
-        show_nota_preview_modal(
-            self,
-            tipo_nota,
-            dados,
-            app=self._app,
-            on_print_fn=_after_print,
-        )
+        from components.notas_cupom import open_gerar_nota_dialog
+        open_gerar_nota_dialog(self, self._sale_data, app=self._app)
 
     def _on_relatorio(self):
         self._show_toast("Relatório Gerencial impresso com sucesso!")

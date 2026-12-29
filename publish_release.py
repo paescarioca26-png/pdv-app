@@ -87,8 +87,9 @@ def main():
         "name": f"PDV v{version}",
         "body": (
             f"Release v{version} — Pães Carioca PDV\n\n"
-            "- Novo visual unificado em todas as 6 abas de Configurações (Sessão, Dados da Empresa com endereço interno e pré-visualização térmica ao vivo, Complemento, Banco & Sincronização, Touch Screen e Favoritos Tela Inicial)\n"
-            "- Reajuste instantâneo de tela em Configurações no padrão leve da Home + rolagem invisível e badges anti-aliased na lista de Dispositivos Conectados"
+            "- Configurações (Touch Screen, Favoritos e estabilidade das bordas ao redimensionar)\n"
+            "- Estrutura fiscal NFC-e (SEFAZ-RJ · MEI CRT 4): aba Contador Fiscal em Gestão, sincronização criptografada do Certificado A1 (.pfx), dados fiscais colapsáveis nos produtos, layout térmico 80mm e botão Gerar Nota protegido por senha\n"
+            "- Nova aba Gestão > Carteira de Cartões de Crédito: controle de fechamento/vencimento por ciclo mensal, seleção de cartão e edição em Compras, vínculo rápido e exibição em Finanças"
         ),
         "draft": False,
         "prerelease": False,

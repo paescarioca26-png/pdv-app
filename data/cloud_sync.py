@@ -28,6 +28,7 @@ _SYNC_IN_FLIGHT = threading.Lock()
 
 SYNC_COLLECTIONS: dict[str, str] = {
     "vendas": "vendas.json",
+    "notas_fiscais": "notas_fiscais.json",
     "orcamentos": "orcamentos.json",
     "clientes": "clientes.json",
     "clientes_categorias": "clientes_categorias.json",
@@ -36,6 +37,7 @@ SYNC_COLLECTIONS: dict[str, str] = {
     "categorias": "categorias.json",
     "insumos": "insumos.json",
     "compras": "compras.json",
+    "carteira_cartoes": "carteira_cartoes.json",
     "cupons": "cupons.json",
     "cupons_regras": "cupons_regras.json",
     "financas_lancamentos": "financas_lancamentos.json",
@@ -47,6 +49,8 @@ SYNC_COLLECTIONS: dict[str, str] = {
     "fechamento_caixa": "fechamento_caixa.json",
     "login_history": "login_history.json",
     "sistema_config": "sistema_config.json",
+    "fiscal_config": "fiscal_config.json",
+    "fiscal_cert": "fiscal_cert_sync.json",
     "atalhos": "atalhos.json",
     "suporte_mensagens": "suporte_mensagens.json",
 }
@@ -251,7 +255,12 @@ def sync_now(force_all: bool = False, check_network: bool = True) -> dict:
         for col in targets:
             fname = SYNC_COLLECTIONS[col]
             fp = os.path.join(data_dir, fname)
-            payload = _load_json_safe(fp, [] if fname not in ("sistema_config.json", "abertura_caixa.json", "atalhos.json", "vendedor_ativo.json") else {})
+            payload = _load_json_safe(
+                fp,
+                {}
+                if fname in ("sistema_config.json", "fiscal_config.json", "fiscal_cert_sync.json", "abertura_caixa.json", "atalhos.json", "vendedor_ativo.json")
+                else [],
+            )
             doc_body = {
                 "collection": col,
                 "updated_at": ts_now,
@@ -403,11 +412,14 @@ def reload_memory_caches():
         ("data.cupons_db", "get_all_cupons", {"force_reload": True}),
         ("data.cupons_db", "get_all_cupom_regras", {"force_reload": True}),
         ("data.compras_db", "get_all_compras", {"force_reload": True}),
+        ("data.carteira_db", "get_all_cartoes", {"force_reload": True}),
         ("data.financas_db", "get_financas_lancamentos", {"force_reload": True}),
         ("data.vendedores_db", "get_all_vendedores", {"force_reload": True}),
         ("data.pdvs_db", "get_all_pdvs", {"force_reload": True}),
         ("data.login_history_db", "get_all_login_history", {"force_reload": True}),
         ("data.caixa_sessoes_db", "_load_sessoes", {"force_reload": True}),
+        ("data.notas_fiscais_db", "get_all_notas_fiscais", {"force_reload": True}),
+        ("data.fiscal_config_db", "materialize_synced_certificate", {}),
         ("data.suporte_db", "get_all_mensagens", {"force_reload": True}),
     ]
     import importlib

@@ -741,12 +741,9 @@ class ConfiguracoesPage(ctk.CTkFrame):
         id_tr = cv.create_image(0, 0, image=c_imgs["tr"], anchor="nw")
         id_bl = cv.create_image(0, 0, image=c_imgs["bl"], anchor="nw")
         id_br = cv.create_image(0, 0, image=c_imgs["br"], anchor="nw")
-        id_fast = cv.create_rectangle(0, 0, 1, 1, fill="#FFFFFF", outline="#E2DDD3", width=1, state="hidden")
 
         cv._fc_corner_imgs = c_imgs
         cv._fc_last_size = (0, 0)
-        cv._fc_drag_fast = False
-        cv._fc_hq_job = None
         cv._fc_relayout_hook = None
         c_l, c_r, c_t, c_b = slices["c_l"], slices["c_r"], slices["c_t"], slices["c_b"]
         inset = max(6, int(round(radius * 0.35)) + 1)
@@ -758,60 +755,30 @@ class ConfiguracoesPage(ctk.CTkFrame):
             ch = int(h or cv.winfo_height() or 0)
             if cw < 32 or ch < 32:
                 return
-            is_fast = bool(getattr(top_win, "_in_native_resize", False)) if fast is None else bool(fast)
-            if not force and (cw, ch) == cv._fc_last_size and is_fast == cv._fc_drag_fast:
+            if not force and (cw, ch) == cv._fc_last_size:
                 return
             cv._fc_last_size = (cw, ch)
-            cv._fc_drag_fast = is_fast
 
-            if is_fast:
-                if cv._fc_hq_job is None:
-                    cv._fc_hq_job = cv.after(60, lambda: _paint(fast=False, force=True))
-                for _y, lid in top_ids:
-                    cv.itemconfigure(lid, state="hidden")
-                for _y, lid in bot_ids:
-                    cv.itemconfigure(lid, state="hidden")
-                for _x, lid in left_ids:
-                    cv.itemconfigure(lid, state="hidden")
-                for _x, lid in right_ids:
-                    cv.itemconfigure(lid, state="hidden")
-                for cid in (id_center, id_tl, id_tr, id_bl, id_br):
-                    cv.itemconfigure(cid, state="hidden")
-                cv.itemconfigure(id_fast, state="normal")
-                cv.coords(id_fast, pad_x, pad_top, max(pad_x + 4, cw - pad_x - 1), max(pad_top + 4, ch - pad_bot - 1))
-            else:
-                if cv._fc_hq_job is not None:
-                    try:
-                        cv.after_cancel(cv._fc_hq_job)
-                    except Exception:
-                        pass
-                    cv._fc_hq_job = None
-                cv.itemconfigure(id_fast, state="hidden")
-                for cid in (id_center, id_tl, id_tr, id_bl, id_br):
-                    cv.itemconfigure(cid, state="normal")
-                x_end = max(c_l + 1, cw - c_r)
-                y_end = max(c_t + 1, ch - c_b)
-                cv.coords(id_center, pad_x + 1, pad_top + 1, max(pad_x + 4, cw - pad_x - 1), max(pad_top + 4, ch - pad_bot - 1))
-                cv.coords(id_tl, 0, 0)
-                cv.coords(id_tr, cw - c_r, 0)
-                cv.coords(id_bl, 0, ch - c_b)
-                cv.coords(id_br, cw - c_r, ch - c_b)
-                y_base_b = ch - c_b
-                x_base_r = cw - c_r
-                for y_off, lid in top_ids:
-                    cv.itemconfigure(lid, state="normal")
-                    cv.coords(lid, c_l, y_off, x_end, y_off)
-                for y_off, lid in bot_ids:
-                    cv.itemconfigure(lid, state="normal")
-                    yy = y_base_b + y_off
-                    cv.coords(lid, c_l, yy, x_end, yy)
-                for x_off, lid in left_ids:
-                    cv.itemconfigure(lid, state="normal")
-                    cv.coords(lid, x_off, c_t, x_off, y_end)
-                for x_off, lid in right_ids:
-                    cv.itemconfigure(lid, state="normal")
-                    xx = x_base_r + x_off
-                    cv.coords(lid, xx, c_t, xx, y_end)
+            # Mantém sempre os cantos 9-slice arredondados e linhas de borda/sombra via coords (<0.05ms)
+            x_end = max(c_l + 1, cw - c_r)
+            y_end = max(c_t + 1, ch - c_b)
+            cv.coords(id_center, pad_x + 1, pad_top + 1, max(pad_x + 4, cw - pad_x - 1), max(pad_top + 4, ch - pad_bot - 1))
+            cv.coords(id_tl, 0, 0)
+            cv.coords(id_tr, cw - c_r, 0)
+            cv.coords(id_bl, 0, ch - c_b)
+            cv.coords(id_br, cw - c_r, ch - c_b)
+            y_base_b = ch - c_b
+            x_base_r = cw - c_r
+            for y_off, lid in top_ids:
+                cv.coords(lid, c_l, y_off, x_end, y_off)
+            for y_off, lid in bot_ids:
+                yy = y_base_b + y_off
+                cv.coords(lid, c_l, yy, x_end, yy)
+            for x_off, lid in left_ids:
+                cv.coords(lid, x_off, c_t, x_off, y_end)
+            for x_off, lid in right_ids:
+                xx = x_base_r + x_off
+                cv.coords(lid, xx, c_t, xx, y_end)
 
             hook = cv._fc_relayout_hook
             if hook is not None:
@@ -819,12 +786,11 @@ class ConfiguracoesPage(ctk.CTkFrame):
                 by0 = pad_top + inset
                 bw = max(40, cw - 2 * bx0)
                 bh = max(24, ch - pad_top - pad_bot - 2 * inset)
-                hook(bx0, by0, bw, bh, is_fast)
+                hook(bx0, by0, bw, bh, False)
 
         cv._fc_paint = _paint
         cv.restore_shadow_chrome = lambda: _paint(fast=False, force=True)
         cv.bind("<Configure>", lambda e: _paint(e.width, e.height))
-        cv.bind("<Destroy>", lambda _e: cv.after_cancel(cv._fc_hq_job) if cv._fc_hq_job else None, add="+")
         return cv
 
     # ── Aba 1: Informações da Sessão ─────────────────────────────────────────
@@ -1235,20 +1201,17 @@ class ConfiguracoesPage(ctk.CTkFrame):
             half_w = (usable - gap) // 2
             x_col2 = px + half_w + gap
 
-            # Bloco superior (dados exibidos na nota térmica)
             _place_field("nome_fantasia", px, by0 + 14, half_w)
             _place_field("cnpj", x_col2, by0 + 14, usable - half_w - gap)
 
             _place_field("whatsapp", px, by0 + 80, half_w)
             _place_field("instagram", x_col2, by0 + 80, usable - half_w - gap)
 
-            # Divisor e título da seção de endereço interno
             div_y = by0 + 150
             form_card.coords(id_form_div, px, div_y, rx, div_y)
             form_card.coords(id_sec_end, px, div_y + 20)
             form_card.itemconfigure(id_sec_end, width=usable)
 
-            # Linha CEP (21%) | Logradouro (59%) | Número (20%)
             w_cep = max(84, int(round(usable * 0.21)))
             w_num = max(72, int(round(usable * 0.20)))
             w_log = max(110, usable - w_cep - w_num - 2 * gap)
@@ -1257,17 +1220,14 @@ class ConfiguracoesPage(ctk.CTkFrame):
             _place_field("logradouro", px + w_cep + gap, r3_y, w_log)
             _place_field("numero", px + w_cep + gap + w_log + gap, r3_y, w_num)
 
-            # Linha Complemento | Bairro
             r4_y = r3_y + 68
             _place_field("complemento_end", px, r4_y, half_w)
             _place_field("bairro", x_col2, r4_y, usable - half_w - gap)
 
-            # Linha Cidade | UF
             r5_y = r4_y + 68
             _place_field("cidade", px, r5_y, half_w)
             _place_field("uf", x_col2, r5_y, usable - half_w - gap)
 
-            # Botões no rodapé do formulário
             by_btn = r5_y + 66
             form_card.coords(id_sv_bg, px, by_btn)
             form_card.coords(id_sv_tx, px + save_w / 2.0, by_btn + save_h / 2.0 - 0.5)
@@ -2092,11 +2052,8 @@ class ConfiguracoesPage(ctk.CTkFrame):
             cs, c_tl, c_tr, c_bl, c_br = _get_card_corners(fill_hex, bd_hex, 10, 1.2 if is_cur else 1.0)
             rc._c_imgs = (c_tl, c_tr, c_bl, c_br)
             rc._pill_imgs = []
-            rc._drag_fast_mode = False
             rc._last_w = 0
-            rc._hq_job = None
 
-            r_fast = rc.create_rectangle(0, 0, 1, 1, fill=fill_hex, outline=bd_hex, width=1, state="hidden")
             r_h = rc.create_rectangle(0, 0, 1, 1, fill=fill_hex, outline="")
             r_v = rc.create_rectangle(0, 0, 1, 1, fill=fill_hex, outline="")
             l_t = rc.create_line(0, 0, 1, 0, fill=bd_hex, width=1)
@@ -2159,39 +2116,20 @@ class ConfiguracoesPage(ctk.CTkFrame):
                 if not rc.winfo_exists():
                     return
                 cw = max(240, int(w or rc.winfo_width() or 700))
-                is_fast = bool(getattr(top_win, "_in_native_resize", False)) if fast is None else bool(fast)
-                if cw == rc._last_w and is_fast == rc._drag_fast_mode:
+                if cw == rc._last_w:
                     return
                 rc._last_w = cw
-                rc._drag_fast_mode = is_fast
 
-                if is_fast:
-                    rc.itemconfigure(r_fast, state="normal")
-                    rc.coords(r_fast, 0, 0, cw - 1, row_h - 1)
-                    for item_id in (r_h, r_v, l_t, l_b, l_l, l_r, i_tl, i_tr, i_bl, i_br):
-                        rc.itemconfigure(item_id, state="hidden")
-                    if rc._hq_job is None:
-                        rc._hq_job = rc.after(60, lambda: _relayout(fast=False))
-                else:
-                    if rc._hq_job is not None:
-                        try:
-                            rc.after_cancel(rc._hq_job)
-                        except Exception:
-                            pass
-                        rc._hq_job = None
-                    rc.itemconfigure(r_fast, state="hidden")
-                    for item_id in (r_h, r_v, l_t, l_b, l_l, l_r, i_tl, i_tr, i_bl, i_br):
-                        rc.itemconfigure(item_id, state="normal")
-                    rc.coords(r_h, cs, 1, max(cs + 1, cw - cs), row_h - 1)
-                    rc.coords(r_v, 1, cs, cw - 1, max(cs + 1, row_h - cs))
-                    rc.coords(l_t, cs, 0, max(cs + 1, cw - cs), 0)
-                    rc.coords(l_b, cs, row_h - 1, max(cs + 1, cw - cs), row_h - 1)
-                    rc.coords(l_l, 0, cs, 0, max(cs + 1, row_h - cs))
-                    rc.coords(l_r, cw - 1, cs, cw - 1, max(cs + 1, row_h - cs))
-                    rc.coords(i_tl, 0, 0)
-                    rc.coords(i_tr, cw - cs, 0)
-                    rc.coords(i_bl, 0, row_h - cs)
-                    rc.coords(i_br, cw - cs, row_h - cs)
+                rc.coords(r_h, cs, 1, max(cs + 1, cw - cs), row_h - 1)
+                rc.coords(r_v, 1, cs, cw - 1, max(cs + 1, row_h - cs))
+                rc.coords(l_t, cs, 0, max(cs + 1, cw - cs), 0)
+                rc.coords(l_b, cs, row_h - 1, max(cs + 1, cw - cs), row_h - 1)
+                rc.coords(l_l, 0, cs, 0, max(cs + 1, row_h - cs))
+                rc.coords(l_r, cw - 1, cs, cw - 1, max(cs + 1, row_h - cs))
+                rc.coords(i_tl, 0, 0)
+                rc.coords(i_tr, cw - cs, 0)
+                rc.coords(i_bl, 0, row_h - cs)
+                rc.coords(i_br, cw - cs, row_h - cs)
 
                 rc.coords(id_st_bg, cw - 14, y_top)
                 rc.coords(id_st_tx, cw - 14 - sw / 2.0, y_top - 0.5)
@@ -2210,11 +2148,6 @@ class ConfiguracoesPage(ctk.CTkFrame):
             rc._relayout = _relayout
             rc.restore_shadow_chrome = _restore_chrome
             rc.bind("<Configure>", lambda e: _relayout(e.width))
-            rc.bind(
-                "<Destroy>",
-                lambda _e: rc.after_cancel(rc._hq_job) if getattr(rc, "_hq_job", None) else None,
-                add="+",
-            )
             _relayout(max(320, int(dev_vp.winfo_width() or 700)), fast=False)
             return rc
 

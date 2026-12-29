@@ -29,8 +29,15 @@ from components.ui_primitives import (
     thaw_redraw,
 )
 from data.produtos_db import (
+    CRT4_CFOP_OPTIONS,
+    CRT4_CSOSN_OPTIONS,
+    ORIGEM_MERCADORIA_OPTIONS,
+    UNIDADE_TRIB_OPTIONS,
+    apply_fiscal_to_categoria,
     get_all_produtos,
     get_categorias,
+    get_produto_fiscal,
+    normalize_produto_fiscal,
     save_produto,
     delete_produto,
     set_produto_ativo,
@@ -231,6 +238,7 @@ class _RoundedEntry(tk.Canvas):
         radius: int = 8,
         bg_outer: str = "#FFFFFF",
         on_change=None,
+        show: str = "",
     ):
         kw = {"width": width if width is not None else 10}
         super().__init__(parent, height=height, bg=bg_outer, bd=0, highlightthickness=0, **kw)
@@ -240,6 +248,7 @@ class _RoundedEntry(tk.Canvas):
         self._focused = False
         self._is_ph = False
         self._on_change = None
+        self._show_char = str(show or "")
         top_ref = self.winfo_toplevel()
         shared_c = getattr(top_ref, "_cad_prod_h3_cache", None)
         if shared_c is None:
@@ -290,14 +299,14 @@ class _RoundedEntry(tk.Canvas):
     def _on_key_clear_ph(self, event=None):
         if self._is_ph and getattr(event, "char", ""):
             self._is_ph = False
-            self._ent.configure(fg="#0B1B33")
+            self._ent.configure(fg="#0B1B33", show=self._show_char)
             self._var.set("")
 
     def _on_focus_in(self, _=None):
         self._focused = True
         if self._is_ph:
             self._is_ph = False
-            self._ent.configure(fg="#0B1B33")
+            self._ent.configure(fg="#0B1B33", show=self._show_char)
             self._var.set("")
         self._redraw()
 
@@ -305,7 +314,7 @@ class _RoundedEntry(tk.Canvas):
         self._focused = False
         if not self._var.get() and self._placeholder:
             self._is_ph = True
-            self._ent.configure(fg="#94A3B8")
+            self._ent.configure(fg="#94A3B8", show="")
             self._var.set(self._placeholder)
         self._redraw()
 
@@ -323,14 +332,19 @@ class _RoundedEntry(tk.Canvas):
         val = str(value or "")
         if not val and self._placeholder and not self._focused:
             self._is_ph = True
-            self._ent.configure(fg="#94A3B8")
+            self._ent.configure(fg="#94A3B8", show="")
             self._var.set(self._placeholder)
             if self._on_change:
                 self._on_change("")
         else:
             self._is_ph = False
-            self._ent.configure(fg="#0B1B33")
+            self._ent.configure(fg="#0B1B33", show=self._show_char)
             self._var.set(val)
+
+    def set_show(self, show_char: str):
+        self._show_char = str(show_char or "")
+        if not self._is_ph:
+            self._ent.configure(show=self._show_char)
 
     def focus_input(self):
         self._ent.focus_set()
@@ -1075,6 +1089,7 @@ class _ProdutoFormView(tk.Frame):
         self._cat_tiers: list[dict] = []   # [{"categoria": "Varejo", "preco": 48.0, "entry": ... , "badge": ...}]
         self._insumos_used: list[dict] = []  # [{"insumo_id": ..., "nome": ..., "unidade": ..., "quantidade": ..., "custo_unitario": ..., "subtotal": ...}]
         self._selects: list[_RoundedSelect] = []
+        self._fiscal_expanded: bool = False
         self._last_cv_w = 0
 
         self._build_ui()
@@ -1326,7 +1341,7 @@ class _ProdutoFormView(tk.Frame):
 
         # ── CARD 2: 2. Produção, Rendimento, Insumos e Custos ────────────────
         c2 = tk.Frame(wrap, bg="#DFDBD2", bd=0, highlightthickness=0)
-        c2.pack(fill="x")
+        c2.pack(fill="x", pady=(0, 14))
         c2_inner = tk.Frame(c2, bg="#FFFFFF", bd=0, highlightthickness=0)
         c2_inner.pack(fill="both", expand=True, padx=1, pady=1)
         b2 = tk.Frame(c2_inner, bg="#FFFFFF")
@@ -1474,8 +1489,123 @@ class _ProdutoFormView(tk.Frame):
         self._lbl_custo_unit, self._sub_custo_unit = _make_kpi_box(2, "Custo Unitário Final", "#0B1B33", "Massa + Untagem/Emb.", pad_r=10)
         self._lbl_margem_kpi, self._sub_margem_kpi = _make_kpi_box(3, "Margem (Balcão / Comum)", "#15803D", "Sobre preço de balcão", pad_r=0)
 
-        # Rodapé de Ações do Card 2
-        foot = tk.Frame(b2, bg="#FFFFFF")
+        # ── CARD 3: 3. Dados Fiscais NFC-e (MEI — CRT 4) ─────────────────────
+        c3 = tk.Frame(wrap, bg="#DFDBD2", bd=0, highlightthickness=0)
+        c3.pack(fill="x")
+        c3_inner = tk.Frame(c3, bg="#FFFFFF", bd=0, highlightthickness=0)
+        c3_inner.pack(fill="both", expand=True, padx=1, pady=1)
+        b3 = tk.Frame(c3_inner, bg="#FFFFFF")
+        b3.pack(fill="x", padx=22, pady=(16, 18))
+
+        h3 = tk.Frame(b3, bg="#FFFFFF", cursor="hand2")
+        h3.pack(fill="x", pady=(0, 4))
+        h3_l = tk.Frame(h3, bg="#FFFFFF", cursor="hand2")
+        h3_l.pack(side="left", fill="x", expand=True)
+        lbl_fisc_t = _CrispText(
+            h3_l,
+            text="3. Dados Fiscais NFC-e (MEI · CRT = 4)",
+            font=_get_font(12, "bold"),
+            fg="#0B1B33",
+            bg="#FFFFFF",
+            cursor="hand2",
+        )
+        lbl_fisc_t.pack(anchor="w")
+        self._lbl_fisc_sub = _CrispText(
+            h3_l,
+            text="NCM 19059090 · CFOP 5102 · CSOSN 102 (padrão preenchido — clique para editar)",
+            font=_get_font(9),
+            fg="#64748B",
+            bg="#FFFFFF",
+            cursor="hand2",
+        )
+        self._lbl_fisc_sub.pack(anchor="w", pady=(2, 0))
+
+        h3_r = tk.Frame(h3, bg="#FFFFFF")
+        h3_r.pack(side="right", anchor="n")
+
+        self._btn_apply_fisc_cat = _PillButton(
+            h3_r,
+            text="Aplicar na categoria",
+            font=_get_font(9.2, "semibold"),
+            fg="#1D4ED8",
+            bg_hex="#EFF6FF",
+            hover_hex="#DBEAFE",
+            parent_bg="#FFFFFF",
+            border_hex="#BFDBFE",
+            radius=8,
+            height=34,
+            padx=14,
+            command=self._apply_fiscal_to_cat,
+        )
+
+        self._btn_toggle_fisc = _PillButton(
+            h3_r,
+            text="Editar ▾",
+            font=_get_font(9.2, "semibold"),
+            fg="#334155",
+            bg_hex="#F8FAFC",
+            hover_hex="#F1F5F9",
+            parent_bg="#FFFFFF",
+            border_hex="#CBD5E1",
+            radius=8,
+            height=34,
+            padx=14,
+            command=self._toggle_fiscal_section,
+        )
+        self._btn_toggle_fisc.pack(side="left")
+
+        for _hw in (h3, h3_l, lbl_fisc_t, self._lbl_fisc_sub):
+            _hw.bind("<Button-1>", lambda _e: self._toggle_fiscal_section())
+
+        self._fisc_body = tk.Frame(b3, bg="#FFFFFF")
+
+        row_f1 = tk.Frame(self._fisc_body, bg="#FFFFFF")
+        row_f1.pack(fill="x", pady=(6, 10))
+        row_f1.columnconfigure((0, 1, 2), weight=1, uniform="fisc_r1")
+
+        def _make_fisc_cell(parent, col: int, label_txt: str, pad_r: int = 12):
+            cell = tk.Frame(parent, bg="#FFFFFF")
+            cell.grid(row=0, column=col, sticky="ew", padx=(0, pad_r))
+            _CrispText(cell, text=label_txt, font=_get_font(9, "semibold"), fg="#334155", bg="#FFFFFF").pack(anchor="w", pady=(0, 5))
+            return cell
+
+        f_c0 = _make_fisc_cell(row_f1, 0, "NCM (8 dígitos) *")
+        self._inp_ncm = _RoundedEntry(f_c0, placeholder="19059090", initial="19059090")
+        self._inp_ncm.pack(fill="x")
+
+        f_c1 = _make_fisc_cell(row_f1, 1, "CFOP (MEI CRT 4) *")
+        self._sel_cfop = _RoundedSelect(f_c1, options=CRT4_CFOP_OPTIONS, selected_key="5102", anchor_inside_top=True)
+        self._sel_cfop.pack(fill="x")
+        self._selects.append(self._sel_cfop)
+
+        f_c2 = _make_fisc_cell(row_f1, 2, "CSOSN (MEI CRT 4) *", pad_r=0)
+        self._sel_csosn = _RoundedSelect(f_c2, options=CRT4_CSOSN_OPTIONS, selected_key="102", anchor_inside_top=True)
+        self._sel_csosn.pack(fill="x")
+        self._selects.append(self._sel_csosn)
+
+        row_f2 = tk.Frame(self._fisc_body, bg="#FFFFFF")
+        row_f2.pack(fill="x", pady=(0, 8))
+        row_f2.columnconfigure((0, 1, 2), weight=1, uniform="fisc_r2")
+
+        f2_c0 = _make_fisc_cell(row_f2, 0, "Origem da Mercadoria")
+        self._sel_origem = _RoundedSelect(f2_c0, options=ORIGEM_MERCADORIA_OPTIONS, selected_key="0", anchor_inside_top=True)
+        self._sel_origem.pack(fill="x")
+        self._selects.append(self._sel_origem)
+
+        f2_c1 = _make_fisc_cell(row_f2, 1, "Unidade Tributável")
+        self._sel_un_trib = _RoundedSelect(f2_c1, options=UNIDADE_TRIB_OPTIONS, selected_key="UN", anchor_inside_top=True)
+        self._sel_un_trib.pack(fill="x")
+        self._selects.append(self._sel_un_trib)
+
+        f2_c2 = _make_fisc_cell(row_f2, 2, "CEST (opcional — 7 dígitos)", pad_r=0)
+        self._inp_cest = _RoundedEntry(f2_c2, placeholder="Opcional (ex.: 1705600)")
+        self._inp_cest.pack(fill="x")
+
+        self._fisc_sep = tk.Frame(b3, bg="#EEF2F6", height=1)
+        self._fisc_sep.pack(fill="x", pady=(10, 12))
+
+        # Rodapé de Ações do Formulário
+        foot = tk.Frame(b3, bg="#FFFFFF")
         foot.pack(fill="x", pady=(0, 2))
 
         self._btn_excluir = _PillButton(
@@ -1687,6 +1817,14 @@ class _ProdutoFormView(tk.Frame):
             self._set_prod_ativo_ui(True)
 
         self._sel_ins_apl.set("receita")
+        fisc_vals = get_produto_fiscal(self._editing_prod)
+        self._inp_ncm.set(fisc_vals.get("ncm") or "19059090")
+        self._sel_cfop.set(fisc_vals.get("cfop") or "5102")
+        self._sel_csosn.set(fisc_vals.get("csosn") or "102")
+        self._sel_origem.set(fisc_vals.get("origem") or "0")
+        self._sel_un_trib.set(fisc_vals.get("unidade_tributavel") or "UN")
+        self._inp_cest.set(fisc_vals.get("cest") or "")
+        self._toggle_fiscal_section(False)
         self._inp_tier_preco.set("")
         self._inp_ins_qtd.set("")
         self._update_rendimento_ui()
@@ -2084,6 +2222,105 @@ class _ProdutoFormView(tk.Frame):
             self._render_insumos_table()
             self._recalc_all()
 
+    def _refresh_fiscal_summary_label(self):
+        if not hasattr(self, "_lbl_fisc_sub"):
+            return
+        ncm = (self._inp_ncm.get().strip() or "19059090") if hasattr(self, "_inp_ncm") else "19059090"
+        cfop = (self._sel_cfop.get().strip() or "5102") if hasattr(self, "_sel_cfop") else "5102"
+        csosn = (self._sel_csosn.get().strip() or "102") if hasattr(self, "_sel_csosn") else "102"
+        if self._fiscal_expanded:
+            txt = f"Padrão bolos preenchido (NCM {ncm} · CFOP {cfop} · CSOSN {csosn}) — ajuste abaixo se necessário"
+        else:
+            txt = f"NCM {ncm} · CFOP {cfop} · CSOSN {csosn} (padrão preenchido — clique para editar)"
+        self._lbl_fisc_sub.set_style(text=txt)
+
+    def _toggle_fiscal_section(self, open_flag: bool | None = None):
+        target = (not self._fiscal_expanded) if open_flag is None else bool(open_flag)
+        self._close_all_selects()
+        self._fiscal_expanded = target
+        if target:
+            self._btn_apply_fisc_cat.pack(side="left", padx=(0, 8), before=self._btn_toggle_fisc)
+            self._btn_toggle_fisc.set_style(
+                text="Fechar ▴",
+                fg="#1E293B",
+                bg_hex="#F1F5F9",
+                hover_hex="#E2E8F0",
+                border_hex="#CBD5E1",
+            )
+            self._fisc_body.pack(fill="x", pady=(8, 4), before=self._fisc_sep)
+            for ctrl in (self._inp_ncm, self._sel_cfop, self._sel_csosn, self._sel_origem, self._sel_un_trib, self._inp_cest):
+                if hasattr(ctrl, "_redraw"):
+                    try:
+                        ctrl.after(10, ctrl._redraw)
+                    except Exception:
+                        pass
+        else:
+            self._fisc_body.pack_forget()
+            self._btn_apply_fisc_cat.pack_forget()
+            self._btn_toggle_fisc.set_style(
+                text="Editar ▾",
+                fg="#334155",
+                bg_hex="#F8FAFC",
+                hover_hex="#F1F5F9",
+                border_hex="#CBD5E1",
+            )
+        self._refresh_fiscal_summary_label()
+        if hasattr(self, "_cv") and hasattr(self._cv, "refresh_scrollregion"):
+            self._cv.update_idletasks()
+            self._cv.refresh_scrollregion()
+
+    def _collect_fiscal_inputs(self, show_errors: bool = True) -> dict | None:
+        ncm_d = "".join(ch for ch in self._inp_ncm.get() if ch.isdigit())
+        cest_d = "".join(ch for ch in self._inp_cest.get() if ch.isdigit())
+        cfop_d = "".join(ch for ch in self._sel_cfop.get() if ch.isdigit())
+        csosn_d = "".join(ch for ch in self._sel_csosn.get() if ch.isdigit())
+        orig_d = self._sel_origem.get().strip() or "0"
+        un_trib = self._sel_un_trib.get().strip().upper() or "UN"
+        if show_errors:
+            if len(ncm_d) != 8:
+                self._toggle_fiscal_section(True)
+                messagebox.showwarning(
+                    "Dados Fiscais NFC-e",
+                    "Informe o NCM com 8 dígitos (para bolos/confeitaria, use 19059090).",
+                    parent=self.winfo_toplevel(),
+                )
+                self._inp_ncm.focus_input()
+                return None
+            if cest_d and len(cest_d) != 7:
+                self._toggle_fiscal_section(True)
+                messagebox.showwarning(
+                    "Dados Fiscais NFC-e",
+                    "O CEST deve ter 7 dígitos ou ficar em branco.",
+                    parent=self.winfo_toplevel(),
+                )
+                self._inp_cest.focus_input()
+                return None
+        return normalize_produto_fiscal({
+            "ncm": ncm_d,
+            "cfop": cfop_d,
+            "csosn": csosn_d,
+            "cest": cest_d,
+            "origem": orig_d,
+            "unidade_tributavel": un_trib,
+        })
+
+    def _apply_fiscal_to_cat(self):
+        fisc = self._collect_fiscal_inputs(show_errors=True)
+        if not fisc:
+            return
+        cat_upper = self._sel_prod_cat.get().strip().upper() or "PANIFICADORA"
+        cat_disp = _format_cat_display(cat_upper)
+        if not messagebox.askyesno(
+            "Aplicar dados fiscais na categoria",
+            f"Aplicar NCM {fisc['ncm']}, CFOP {fisc['cfop']} e CSOSN {fisc['csosn']} em todos os produtos da categoria '{cat_disp}'?",
+            parent=self.winfo_toplevel(),
+        ):
+            return
+        qtd = apply_fiscal_to_categoria(cat_upper, fisc)
+        self._list_view.refresh_data()
+        if self._app and hasattr(self._app, "show_toast"):
+            self._app.show_toast(f"Dados fiscais aplicados a {qtd} produto(s) de {cat_disp}!")
+
     def _on_save(self):
         nome = self._inp_nome.get().strip()
         if not nome:
@@ -2127,6 +2364,10 @@ class _ProdutoFormView(tk.Frame):
             t_ent = t.get("entry")
             val_t = _parse_num_br(t_ent.get(), float(t.get("preco", 0.0) or 0.0)) if (t_ent is not None and t_ent.winfo_exists()) else float(t.get("preco", 0.0) or 0.0)
             precos_cat[t["categoria"]] = round(max(0.0, val_t), 2)
+
+        fisc_vals = self._collect_fiscal_inputs(show_errors=True)
+        if not fisc_vals:
+            return
 
         payload = dict(self._editing_prod or {})
         is_edit = self._editing_prod is not None
@@ -2175,6 +2416,7 @@ class _ProdutoFormView(tk.Frame):
             "custo_lote": custo_lote,
             "custo_unitario": custo_unit,
             "ativo": bool(getattr(self, "_prod_ativo", True)),
+            **fisc_vals,
         })
         save_produto(payload)
         self._admin._notify_balcao_refresh()

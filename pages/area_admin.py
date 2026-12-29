@@ -751,6 +751,8 @@ class AreaAdminPage(tk.Frame):
         "admin_extrato_pagamentos": "extrato_pagamentos",
         "admin_relatorios":         "relatorios",
         "admin_financas":           "financas",
+        "admin_carteira":           "carteira",
+        "admin_contador":           "contador",
         "admin_usuarios":           "usuarios",
         "admin_pdvs":               "pdvs",
         "admin_historico_login":    "historico_login",
@@ -770,6 +772,8 @@ class AreaAdminPage(tk.Frame):
         "extrato_pagamentos":  "Extrato Geral de Pagamentos",
         "relatorios":          "Relatório da empresa",
         "financas":            "Finanças da empresa",
+        "carteira":            "Carteira · Cartões de Crédito",
+        "contador":            "Contador Fiscal",
         "usuarios":            "Usuários do Sistema",
         "pdvs":                "PDVs (Caixas)",
         "historico_login":     "Histórico de Login",
@@ -788,6 +792,8 @@ class AreaAdminPage(tk.Frame):
         "extrato_pagamentos":  "Exportar CSV",
         "relatorios":          "Exportar CSV",
         "financas":            "+ Lançamento",
+        "carteira":            "+ Novo Cartão",
+        "contador":            "Exportar Pacote",
         "usuarios":            "+ Novo Usuário",
         "pdvs":                "+ Novo PDV",
         "historico_login":     "Exportar CSV",
@@ -827,6 +833,8 @@ class AreaAdminPage(tk.Frame):
         self._extrato_view = None
         self._relatorios_view = None
         self._financas_view = None
+        self._carteira_view = None
+        self._contador_view = None
         self._produtos_view = None
         self._compras_view = None
         self._insumos_view = None
@@ -993,7 +1001,8 @@ class AreaAdminPage(tk.Frame):
             w = 1216
         rv_pre = getattr(self, "_relatorios_view", None)
         fv_pre = getattr(self, "_financas_view", None)
-        active_gv_pre = rv_pre if self._active_item == "relatorios" else (fv_pre if self._active_item == "financas" else None)
+        cv_pre = getattr(self, "_contador_view", None)
+        active_gv_pre = rv_pre if self._active_item == "relatorios" else (fv_pre if self._active_item == "financas" else (cv_pre if self._active_item == "contador" else None))
         vdy = getattr(self, "_voltar_dy", 0)
         in_prod_form = (
             self._active_item == "produtos"
@@ -1014,6 +1023,11 @@ class AreaAdminPage(tk.Frame):
             and pv_pre.is_form_open()
         )
         is_pdv_edit = in_pdv_form and pv_pre.is_editing_pdv()
+        in_contador_creds = (
+            self._active_item == "contador"
+            and cv_pre is not None
+            and cv_pre.is_creds_open()
+        )
         sig = (
             w,
             self._active_item,
@@ -1024,6 +1038,7 @@ class AreaAdminPage(tk.Frame):
             is_user_edit,
             in_pdv_form,
             is_pdv_edit,
+            in_contador_creds,
             getattr(self, "_historico_cliente_nome", ""),
             str((getattr(self, "_verificacao_login_event", None) or {}).get("usuario_nome") or ""),
             str((getattr(self, "_acompanhar_cupom_data", None) or {}).get("codigo") or ""),
@@ -1058,6 +1073,8 @@ class AreaAdminPage(tk.Frame):
             title = "Editar Usuário" if is_user_edit else "Novo Usuário"
         elif in_pdv_form:
             title = "Editar PDV" if is_pdv_edit else "Novo PDV"
+        elif in_contador_creds:
+            title = "Credenciais NFC-e"
         elif self._active_item == "verificacao_caixa" and getattr(self, "_verificacao_login_event", None):
             un = str(self._verificacao_login_event.get("usuario_nome") or "").strip()
             title = f"Verificação do Caixa — {un}" if un else "Verificação do Caixa"
@@ -1065,7 +1082,7 @@ class AreaAdminPage(tk.Frame):
             title = f"Histórico do Cliente - {self._historico_cliente_nome}"
         elif self._active_item == "acompanhar_cupom" and getattr(self, "_acompanhar_cupom_data", None):
             title = f"Acompanhar — {str(self._acompanhar_cupom_data.get('codigo') or 'CUPOM').upper()}"
-        if self._active_item in ("relatorios", "financas"):
+        if self._active_item in ("relatorios", "financas") or (self._active_item == "contador" and not in_contador_creds):
             c.create_text(voltar_w + 20, 19, text=title, font=get_header_font(14.5, "bold"), fill=HEADER_STYLE["title_fg"], anchor="w")
         elif self._active_item != "produtos" or in_prod_form:
             c.create_text(voltar_w + 20, 29, text=title, font=get_header_font(15, "bold"), fill=HEADER_STYLE["title_fg"], anchor="w")
@@ -1076,7 +1093,7 @@ class AreaAdminPage(tk.Frame):
                 self._hdr_cupom_sel.place_forget()
             except Exception:
                 pass
-        if self._active_item not in ("relatorios", "financas") and getattr(self, "_hdr_rel_seg", None) is not None:
+        if (self._active_item not in ("relatorios", "financas", "contador") or in_contador_creds) and getattr(self, "_hdr_rel_seg", None) is not None:
             try:
                 self._hdr_rel_seg.place_forget()
             except Exception:
@@ -1149,6 +1166,7 @@ class AreaAdminPage(tk.Frame):
             (self._active_item == "produtos" and in_prod_form)
             or (self._active_item == "usuarios" and in_user_form)
             or (self._active_item == "pdvs" and in_pdv_form)
+            or in_contador_creds
             or (self._active_item == "verificacao_caixa")
         ):
             if self._hdr_prod_search_cv is not None:
@@ -1256,7 +1274,7 @@ class AreaAdminPage(tk.Frame):
                 "voltar": (0, 0, voltar_w, 58),
                 "cta": (bx, by, bx + bw, by + bh),
             }
-        elif self._active_item in ("extrato_pagamentos", "relatorios", "financas"):
+        elif self._active_item in ("extrato_pagamentos", "relatorios", "financas", "contador"):
             if self._hdr_prod_search_cv is not None:
                 self._hdr_prod_search_cv.place_forget()
             from pages.extrato_pagamentos import _make_printer_outline_icon
@@ -1273,7 +1291,7 @@ class AreaAdminPage(tk.Frame):
             is_fin = (self._active_item == "financas")
             bw = max(144, (tw_c + 34) if is_fin else (tw_c + 15 + 8 + 30))
             bh = 40
-            if self._active_item in ("relatorios", "financas"):
+            if self._active_item in ("relatorios", "financas", "contador"):
                 cbg = _C["primary_hover"] if self._hdr_hover == "cta" else _C["primary"]
             else:
                 cbg = "#166534" if self._hdr_hover == "cta" else "#14532D"
@@ -1290,10 +1308,16 @@ class AreaAdminPage(tk.Frame):
                 c.create_image(cix + 7.5, by + bh / 2.0, image=self._ico_export_white, anchor="center")
                 c.create_text(cix + 23, by + bh / 2.0 - 1.5, text=cta_txt, font=cta_font, fill="#FFFFFF", anchor="w")
 
-            if self._active_item in ("relatorios", "financas"):
-                rv = getattr(self, "_relatorios_view" if self._active_item == "relatorios" else "_financas_view", None)
-                if self._active_item == "relatorios":
-                    cur_preset = getattr(rv, "_preset_label", "Últimos 7 dias")
+            if self._active_item in ("relatorios", "financas", "contador"):
+                rv = getattr(
+                    self,
+                    "_relatorios_view" if self._active_item == "relatorios" else (
+                        "_financas_view" if self._active_item == "financas" else "_contador_view"
+                    ),
+                    None,
+                )
+                if self._active_item in ("relatorios", "contador"):
+                    cur_preset = getattr(rv, "_preset_label", "Últimos 7 dias" if self._active_item == "relatorios" else "Mês atual")
                 else:
                     cur_preset = getattr(rv, "_preset", "Últimos 7 dias")
                     if cur_preset == "Custom":
@@ -1305,7 +1329,9 @@ class AreaAdminPage(tk.Frame):
                     def _on_seg(lbl: str):
                         v = getattr(
                             self,
-                            "_relatorios_view" if self._active_item == "relatorios" else "_financas_view",
+                            "_relatorios_view" if self._active_item == "relatorios" else (
+                                "_financas_view" if self._active_item == "financas" else "_contador_view"
+                            ),
                             None,
                         )
                         if v is not None:
@@ -1328,11 +1354,15 @@ class AreaAdminPage(tk.Frame):
                 self._hdr_rel_seg_rect = (seg_x, seg_y, seg_w, seg_h)
                 self._hdr_rel_seg.place(in_=c, x=seg_x, y=seg_y)
 
-                if self._active_item in ("relatorios", "financas"):
+                if self._active_item in ("relatorios", "financas", "contador"):
                     default_sub = (
                         "Relatório completo (7 dias) de desempenho, evolução diária, produtos vendidos e despesas."
                         if self._active_item == "relatorios"
-                        else "Despesas fixas, operacionais, temporárias, fatura e resultado líquido (últimos 7 dias)."
+                        else (
+                            "Despesas fixas, operacionais, temporárias, fatura e resultado líquido (últimos 7 dias)."
+                            if self._active_item == "financas"
+                            else "Controle fiscal NFC-e, limite anual MEI e exportação de XMLs/CSV para contabilidade."
+                        )
                     )
                     sub_raw = (
                         rv.get_period_subtitle()
@@ -1541,9 +1571,20 @@ class AreaAdminPage(tk.Frame):
             active_gv = (
                 getattr(self, "_relatorios_view", None)
                 if self._active_item == "relatorios"
-                else (getattr(self, "_financas_view", None) if self._active_item == "financas" else None)
+                else (
+                    getattr(self, "_financas_view", None)
+                    if self._active_item == "financas"
+                    else (
+                        getattr(self, "_contador_view", None)
+                        if self._active_item == "contador"
+                        else (getattr(self, "_carteira_view", None) if self._active_item == "carteira" else None)
+                    )
+                )
             )
             if active_gv is not None:
+                if self._active_item in ("contador", "carteira") and hasattr(active_gv, "force_immediate_responsive_layout"):
+                    active_gv.force_immediate_responsive_layout(fast_only=fast_only)
+                    return
                 try:
                     adm_w = int(self.winfo_width() or 0)
                     cv_g = getattr(active_gv, "_cv", None)
@@ -1659,6 +1700,9 @@ class AreaAdminPage(tk.Frame):
         if self._active_item == "pdvs" and getattr(self, "_pdvs_view", None) is not None and self._pdvs_view.is_form_open():
             self._pdvs_view.close_form(refresh=False)
             return
+        if self._active_item == "contador" and getattr(self, "_contador_view", None) is not None and self._contador_view.is_creds_open():
+            self._contador_view.close_creds_view()
+            return
         if self._active_item == "historico_cliente":
             self.select_item(getattr(self, "_historico_return_item", None) or "resumo_clientes")
             return
@@ -1711,6 +1755,8 @@ class AreaAdminPage(tk.Frame):
         self._extrato_view = None
         self._relatorios_view = None
         self._financas_view = None
+        self._carteira_view = None
+        self._contador_view = None
         self._produtos_view = None
         self._compras_view = None
         self._insumos_view = None
@@ -1842,6 +1888,24 @@ class AreaAdminPage(tk.Frame):
                 self._financas_view = FinancasGestaoView(self._content_area, admin_page=self, app=self._app)
                 self._cached_financas_view = self._financas_view
                 self._financas_view.pack(fill="both", expand=True)
+            return
+        if self._active_item == "carteira":
+            from pages.carteira_gestao import CarteiraGestaoView
+            _reuse_or_create(
+                "carteira",
+                lambda: CarteiraGestaoView(self._content_area, admin_page=self, app=self._app),
+                "_carteira_view",
+            )
+            return
+        if self._active_item == "contador":
+            from pages.contador_gestao import ContadorGestaoView
+            vw_cnt = _reuse_or_create(
+                "contador",
+                lambda: ContadorGestaoView(self._content_area, admin_page=self, app=self._app),
+                "_contador_view",
+            )
+            if vw_cnt is not None and hasattr(vw_cnt, "is_creds_open") and vw_cnt.is_creds_open():
+                vw_cnt.close_creds_view()
             return
         if self._active_item == "historico_cliente":
             from pages.historico_cliente import HistoricoClienteView
@@ -3400,6 +3464,10 @@ class AreaAdminPage(tk.Frame):
             self._relatorios_view.export_csv()
         elif iid == "financas" and getattr(self, "_financas_view", None) is not None:
             self._financas_view.open_lancamento_modal()
+        elif iid == "carteira" and getattr(self, "_carteira_view", None) is not None:
+            self._carteira_view.open_cartao_modal(None)
+        elif iid == "contador" and getattr(self, "_contador_view", None) is not None:
+            self._contador_view.export_pacote()
         elif iid == "usuarios" and getattr(self, "_usuarios_view", None) is not None:
             if not self._usuarios_view.is_form_open():
                 self._usuarios_view.open_user_form(None)
@@ -3691,6 +3759,12 @@ class AreaAdminPage(tk.Frame):
                     closed = True
             except Exception:
                 pass
+        if getattr(self, "_contador_view", None) is not None:
+            try:
+                if self._contador_view.close_active_popups():
+                    closed = True
+            except Exception:
+                pass
         if getattr(self, "_produtos_view", None) is not None:
             try:
                 if self._produtos_view.close_active_popups():
@@ -3764,7 +3838,7 @@ class AreaAdminPage(tk.Frame):
                 ent.focus_set()
                 ent.select_range(0, "end")
                 return "break"
-            for v_attr in ("_relatorios_view", "_financas_view", "_resumo_view", "_extrato_view", "_cupons_view", "_compras_view", "_usuarios_view", "_pdvs_view", "_historico_login_view"):
+            for v_attr in ("_relatorios_view", "_financas_view", "_contador_view", "_resumo_view", "_extrato_view", "_cupons_view", "_compras_view", "_usuarios_view", "_pdvs_view", "_historico_login_view"):
                 v_obj = getattr(self, v_attr, None)
                 if v_obj is not None:
                     for attr in ("_search_entry", "search_entry", "_entry_search"):

@@ -262,6 +262,8 @@ def add_financas_despesa(
     data_primeiro_pgto: str = "",
     recorrente: bool = False,
     recorrente_meses: int = 0,
+    cartao_id=None,
+    cartao_nome: str = "",
 ) -> dict:
     """Registra uma despesa manual (à vista, parcelada em boleto/crédito ou recorrente mensal)."""
     items = get_financas_lancamentos(force_reload=True)
@@ -277,7 +279,32 @@ def add_financas_despesa(
     lanc_dt = _parse_date_br(data_str) or now_dt.date()
     lanc_dt_hora = f"{lanc_dt.strftime('%d/%m/%Y')} {now_hms}"
 
+    card_obj = None
+    card_id_clean = None
+    card_name_clean = str(cartao_nome or "").strip()
+    meio_low = meio_clean.lower()
+    if "créd" in meio_low or "cred" in meio_low:
+        try:
+            from data.carteira_db import (
+                compute_card_invoice_dates,
+                format_cartao_label,
+                get_cartao_by_id,
+                get_principal_cartao,
+            )
+            card_obj = get_cartao_by_id(cartao_id) if cartao_id not in (None, "") else get_principal_cartao()
+            if card_obj is not None:
+                card_id_clean = card_obj["id"]
+                card_name_clean = card_name_clean or format_cartao_label(card_obj)
+        except Exception:
+            card_obj = None
+
     base_dt = _parse_date_br(data_primeiro_pgto) or _parse_date_br(data_str) or now_dt.date()
+    if not data_primeiro_pgto and card_obj is not None:
+        try:
+            from data.carteira_db import compute_card_invoice_dates
+            base_dt = compute_card_invoice_dates(card_obj, lanc_dt, parcela_idx=1)["data_vencimento"]
+        except Exception:
+            pass
 
     if recorrente:
         meses_lim = max(0, int(recorrente_meses or 0))
@@ -329,6 +356,10 @@ def add_financas_despesa(
             "parcelas_total": 1,
             "usuario": user_clean,
         }
+        if card_id_clean is not None:
+            rec["cartao_id"] = card_id_clean
+            rec["cartao_nome"] = card_name_clean
+            rec["fatura_ym"] = base_dt.strftime("%Y-%m")
         items.append(rec)
         _persist_financas(items)
         return rec
@@ -357,6 +388,10 @@ def add_financas_despesa(
             "parcelas_total": n_parc,
             "usuario": user_clean,
         }
+        if card_id_clean is not None:
+            rec["cartao_id"] = card_id_clean
+            rec["cartao_nome"] = card_name_clean
+            rec["fatura_ym"] = p_dt.strftime("%Y-%m")
         if first_rec is None:
             first_rec = rec
         items.append(rec)
@@ -453,8 +488,8 @@ def get_despesas_para_abater(
         tot = float(cp.get("total") or 0.0)
         if tot <= 0:
             continue
-        cp_dt = _parse_item_date(cp.get("data") or cp.get("data_hora"))
-        if has_period and not _date_in_range(cp_dt, dt_ini, dt_fim):
+        venc_cp_dt = _parse_item_date(cp.get("data_vencimento") or cp.get("data") or cp.get("data_hora"))
+        if has_period and not _date_in_range(venc_cp_dt, dt_ini, dt_fim):
             continue
         key = f"compra:{cp.get('id')}"
         pago = paid_by_target.get(key, 0.0)
@@ -470,8 +505,8 @@ def get_despesas_para_abater(
             continue
         cod = str(cp.get("codigo") or f"CMP-{cp.get('id', '')}").strip()
         forn = str(cp.get("fornecedor") or "Fornecedor").strip()
-        origem_lbl = f"Fatura do cartão · {cat_fin}" if is_card else f"{pag} · {cat_fin}"
-        venc_cp_dt = _parse_item_date(cp.get("data_vencimento") or cp.get("data") or cp.get("data_hora"))
+        c_nm_cp = str(cp.get("cartao_nome") or "").strip()
+        origem_lbl = (f"Cartão {c_nm_cp} · {cat_fin}" if (is_card and c_nm_cp) else (f"Fatura do cartão · {cat_fin}" if is_card else f"{pag} · {cat_fin}"))
         venc_cp_str = venc_cp_dt.strftime("%d/%m/%Y") if venc_cp_dt else str(cp.get("data") or "")
         out.append(
             {

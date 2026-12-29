@@ -1113,6 +1113,9 @@ def get_financas_data(
                 st_cp, atr_cp = "Em aberto", False
         else:
             st_cp, atr_cp = "À vista", False
+        forma_cp = _norm_forma(pag_str)
+        if cp.get("cartao_nome") and is_deferred_cp and "créd" in pag_str.lower():
+            forma_cp = f"Crédito · {str(cp.get('cartao_nome')).strip()}"
         movs.append(
             {
                 "data_fmt": dt.strftime("%d/%m/%Y") if dt else str(cp.get("data") or "—"),
@@ -1127,7 +1130,7 @@ def get_financas_data(
                 "cat_filtro": "Compras",
                 "record_key": cp_key,
                 "descricao": f"{cod} • {forn}",
-                "forma": _norm_forma(pag_str),
+                "forma": forma_cp,
                 "tipo": "Saída",
                 "tipo_lancamento": tipo_lanc_cp,
                 "categoria_fin": dom_cat,
@@ -1258,7 +1261,7 @@ def get_financas_data(
                     "is_pagamento_despesa": True,
                     "target_key": tkey_p,
                     "descricao": desc_fn,
-                    "forma": meio_raw,
+                    "forma": (f"Crédito · {str(fn.get('cartao_nome')).strip()}" if (fn.get("cartao_nome") and ("créd" in meio_raw.lower() or "cred" in meio_raw.lower())) else meio_raw),
                     "tipo": "Saída",
                     "tipo_lancamento": tipo_p_lbl,
                     "categoria_fin": cat_raw_p,
@@ -1345,7 +1348,7 @@ def get_financas_data(
                     "recorrente_ym": fn.get("recorrente_ym"),
                     "is_projected": bool(fn.get("is_projected")),
                     "descricao": desc_fn,
-                    "forma": meio_raw,
+                    "forma": (f"Crédito · {str(fn.get('cartao_nome')).strip()}" if (fn.get("cartao_nome") and ("créd" in meio_raw.lower() or "cred" in meio_raw.lower())) else meio_raw),
                     "tipo": "Saída",
                     "tipo_lancamento": tipo_l,
                     "categoria_fin": cat_fn,

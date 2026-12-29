@@ -134,16 +134,54 @@ def save_compra(compra_data: dict) -> dict:
     if total <= 0 and compra_data.get("total"):
         total = max(0.0, round(float(compra_data.get("total") or 0.0), 2))
 
+    cartao_id = compra_data.get("cartao_id")
+    cartao_nome = str(compra_data.get("cartao_nome") or "").strip()
+    data_venc = str(compra_data.get("data_vencimento") or "").strip()
+    fatura_ym = str(compra_data.get("fatura_ym") or "").strip()
+
+    pag_low = pagamento.lower()
+    if "créd" in pag_low or "cred" in pag_low:
+        try:
+            from data.carteira_db import (
+                compute_card_invoice_dates,
+                format_cartao_label,
+                get_cartao_by_id,
+                get_principal_cartao,
+            )
+            card_obj = get_cartao_by_id(cartao_id) if cartao_id not in (None, "") else get_principal_cartao()
+            if card_obj is not None:
+                cartao_id = card_obj["id"]
+                cartao_nome = cartao_nome or format_cartao_label(card_obj)
+                calc = compute_card_invoice_dates(card_obj, data_str)
+                if not data_venc:
+                    data_venc = calc["data_vencimento_str"]
+                if not fatura_ym:
+                    fatura_ym = calc["fatura_ym"]
+        except Exception:
+            pass
+    else:
+        cartao_id = None
+        cartao_nome = ""
+        if not data_venc:
+            data_venc = data_str
+        fatura_ym = ""
+
     entry = {
         "id": cid,
         "codigo": codigo,
         "data": data_str,
+        "data_vencimento": data_venc or data_str,
         "fornecedor": fornecedor,
         "pagamento": pagamento,
         "itens": itens_clean,
         "total": total,
         "observacoes": str(compra_data.get("observacoes") or "").strip(),
     }
+    if cartao_id not in (None, ""):
+        entry["cartao_id"] = cartao_id
+        entry["cartao_nome"] = cartao_nome
+    if fatura_ym:
+        entry["fatura_ym"] = fatura_ym
 
     updated = False
     for idx, cur in enumerate(compras):

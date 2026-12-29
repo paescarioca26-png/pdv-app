@@ -16,6 +16,43 @@ INSUMOS_FILE = os.path.join(DATA_DIR, "insumos.json")
 
 DEFAULT_INSUMOS = []
 
+DEFAULT_PRODUTO_FISCAL = {
+    "ncm": "19059090",           # Bolos, pães e confeitaria
+    "cfop": "5102",              # Venda de mercadoria (MEI CRT=4)
+    "csosn": "102",              # Tributada sem permissão de crédito (CRT=4)
+    "cest": "",
+    "origem": "0",               # 0 = Nacional
+    "unidade_tributavel": "UN",
+}
+
+CRT4_CSOSN_OPTIONS = [
+    ("102", "102 - Tributada s/ crédito (Padrão MEI)"),
+    ("300", "300 - Imune pelo Simples Nacional"),
+    ("400", "400 - Não tributada pelo Simples"),
+    ("900", "900 - Outros"),
+]
+
+CRT4_CFOP_OPTIONS = [
+    ("5102", "5102 - Venda no estado (Padrão MEI)"),
+    ("5910", "5910 - Remessa em bonificação / brinde"),
+]
+
+ORIGEM_MERCADORIA_OPTIONS = [
+    ("0", "0 - Nacional"),
+    ("1", "1 - Estrangeira (Importação direta)"),
+    ("2", "2 - Estrangeira (Mercado interno)"),
+    ("3", "3 - Nacional (conteúdo importado 40% a 70%)"),
+    ("5", "5 - Nacional (conteúdo importado até 40%)"),
+]
+
+UNIDADE_TRIB_OPTIONS = [
+    ("UN", "UN - Unidade"),
+    ("KG", "KG - Quilograma"),
+    ("PCT", "PCT - Pacote"),
+    ("CX", "CX - Caixa"),
+    ("FD", "FD - Fardo"),
+]
+
 DEFAULT_CATEGORIAS = [
     {"id": "pizzaria", "nome": "PIZZARIA"},
     {"id": "floricultura", "nome": "FLORICULTURA"},
@@ -463,6 +500,7 @@ def save_produto(prod_data: dict) -> dict:
         "custo_lote": custo_lote,
         "custo_unitario": custo_unit,
         "ativo": bool(prod_data.get("ativo", True)),
+        **normalize_produto_fiscal(prod_data),
     }
     if codigo_exibicao:
         item["codigo_exibicao"] = codigo_exibicao
@@ -525,8 +563,12 @@ def get_all_produtos(force_reload=False, only_active: bool = False):
                     raw = json.load(f)
                 if isinstance(raw, list):
                     for p in raw:
-                        if isinstance(p, dict) and "ativo" not in p:
-                            p["ativo"] = True
+                        if isinstance(p, dict):
+                            if "ativo" not in p:
+                                p["ativo"] = True
+                            for fk, fv in DEFAULT_PRODUTO_FISCAL.items():
+                                if fk not in p or (fk != "cest" and not str(p.get(fk) or "").strip()):
+                                    p[fk] = fv
                     loaded_prods = [p for p in raw if isinstance(p, dict)]
                     loaded_prods.sort(key=_prod_alpha_key)
                     _memory_produtos = loaded_prods
@@ -608,4 +650,121 @@ def search_produtos(term: str, categoria: str = None, only_active: bool = True):
         if t_norm in _strip_accents(p.get("nome", ""))
         or t_norm in _strip_accents(p.get("cod_barras", ""))
     ]
+
+
+def _only_digits_fiscal(val: str) -> str:
+    return "".join(ch for ch in str(val or "") if ch.isdigit())
+
+
+def _fiscal_defaults_from_store() -> dict:
+    base = dict(DEFAULT_PRODUTO_FISCAL)
+    try:
+        from data.fiscal_config_db import get_fiscal_config
+        cfg = get_fiscal_config()
+        if cfg.get("ncm_padrao"):
+            base["ncm"] = str(cfg["ncm_padrao"])
+        if cfg.get("cfop_padrao"):
+            base["cfop"] = str(cfg["cfop_padrao"])
+        if cfg.get("csosn_padrao"):
+            base["csosn"] = str(cfg["csosn_padrao"])
+        if cfg.get("cest_padrao") is not None:
+            base["cest"] = str(cfg.get("cest_padrao") or "")
+        if cfg.get("origem_padrao"):
+            base["origem"] = str(cfg["origem_padrao"])
+        if cfg.get("unidade_trib_padrao"):
+            base["unidade_tributavel"] = str(cfg["unidade_trib_padrao"])
+    except Exception:
+        pass
+    return base
+
+
+def normalize_produto_fiscal(raw: dict | None, defaults: dict | None = None) -> dict:
+    """Normaliza NCM, CFOP, CSOSN (CRT=4), CEST, Origem e Unidade Tributável do produto."""
+    src = raw if isinstance(raw, dict) else {}
+    defs = dict(DEFAULT_PRODUTO_FISCAL)
+    if isinstance(defaults, dict):
+        defs.update({k: v for k, v in defaults.items() if v is not None})
+
+    ncm_d = _only_digits_fiscal(src.get("ncm") or "")
+    ncm = ncm_d[:8] if len(ncm_d) == 8 else defs["ncm"]
+
+    cfop_d = _only_digits_fiscal(src.get("cfop") or "")
+    cfop = cfop_d[:4] if len(cfop_d) == 4 else defs["cfop"]
+
+    csosn_d = _only_digits_fiscal(src.get("csosn") or "")
+    csosn = csosn_d if csosn_d in ("102", "300", "400", "900") else defs["csosn"]
+
+    cest_d = _only_digits_fiscal(src.get("cest") or "")
+    cest = cest_d[:7] if len(cest_d) == 7 else ""
+
+    orig_d = _only_digits_fiscal(src.get("origem") if src.get("origem") is not None else "")
+    origem = orig_d[0] if orig_d in tuple(str(i) for i in range(9)) else defs["origem"]
+
+    un_t = " ".join(str(src.get("unidade_tributavel") or defs["unidade_tributavel"]).upper().split())[:6]
+    return {
+        "ncm": ncm,
+        "cfop": cfop,
+        "csosn": csosn,
+        "cest": cest,
+        "origem": origem,
+        "unidade_tributavel": un_t or "UN",
+    }
+
+
+def get_produto_fiscal(prod: dict | None) -> dict:
+    """Retorna os dados fiscais efetivos do produto usando o padrão da loja como fallback."""
+    defs = _fiscal_defaults_from_store()
+    return normalize_produto_fiscal(prod, defaults=defs)
+
+
+def apply_fiscal_to_categoria(categoria_nome: str, fiscal_data: dict) -> int:
+    """Aplica NCM/CFOP/CSOSN/CEST/Origem/Unidade Tributável a todos os produtos de uma categoria."""
+    cat_target = " ".join(str(categoria_nome or "").split()).upper()
+    norm = normalize_produto_fiscal(fiscal_data, defaults=_fiscal_defaults_from_store())
+    prods = list(get_all_produtos(force_reload=True))
+    updated = 0
+    out = []
+    for p in prods:
+        item = dict(p)
+        p_cat = " ".join(str(item.get("categoria") or "").split()).upper()
+        if cat_target in ("", "TODOS", "TODOS OS PRODUTOS") or p_cat == cat_target:
+            item.update(norm)
+            updated += 1
+        out.append(item)
+    if updated > 0:
+        _save_produtos_list(out)
+    return updated
+
+
+def validate_produtos_fiscais(itens: list[dict]) -> tuple[bool, list[str]]:
+    """Valida todos os itens de uma venda antes de tentar transmitir NFC-e na SEFAZ-RJ."""
+    errors: list[str] = []
+    all_prods = get_all_produtos(force_reload=False)
+    by_id = {p.get("id"): p for p in all_prods if isinstance(p, dict)}
+    by_cod = {p.get("codigo"): p for p in all_prods if isinstance(p, dict)}
+
+    for idx, it in enumerate(itens or [], start=1):
+        if not isinstance(it, dict):
+            continue
+        pid = it.get("produto_id") or it.get("id")
+        pcod = it.get("codigo")
+        prod_ref = by_id.get(pid) or by_cod.get(pcod) or {}
+        merged = {**prod_ref, **it}
+        nome = str(merged.get("nome_curto") or merged.get("nome") or f"Item {idx}").strip()
+
+        ncm_d = _only_digits_fiscal(merged.get("ncm") or prod_ref.get("ncm") or "")
+        cfop_d = _only_digits_fiscal(merged.get("cfop") or prod_ref.get("cfop") or "")
+        csosn_d = _only_digits_fiscal(merged.get("csosn") or prod_ref.get("csosn") or "")
+        cest_d = _only_digits_fiscal(merged.get("cest") if "cest" in merged else prod_ref.get("cest") or "")
+
+        if len(ncm_d) != 8:
+            errors.append(f"{nome}: NCM inválido ({ncm_d or 'vazio'}; informe 8 dígitos).")
+        if len(cfop_d) != 4:
+            errors.append(f"{nome}: CFOP inválido ({cfop_d or 'vazio'}; informe 4 dígitos).")
+        if csosn_d not in ("102", "300", "400", "900"):
+            errors.append(f"{nome}: CSOSN '{csosn_d or 'vazio'}' não permitido no MEI (CRT 4). Use 102, 300, 400 ou 900.")
+        if cest_d and len(cest_d) != 7:
+            errors.append(f"{nome}: CEST inválido ({cest_d}; informe 7 dígitos ou deixe em branco).")
+
+    return (len(errors) == 0, errors)
 

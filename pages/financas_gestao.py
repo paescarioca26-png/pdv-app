@@ -2847,12 +2847,46 @@ class FinancasGestaoView(tk.Frame):
                 f_val.grid(row=0, column=1, sticky="ew", padx=(6, 0))
 
                 # Container para campos progressivos (Modo: À vista / Parcelado / Recorrente mensal)
+                from data.carteira_db import (
+                    compute_card_invoice_dates as _calc_card_dt,
+                    format_cartao_label as _fmt_card_lbl,
+                    get_all_cartoes as _get_carteira_cards,
+                    get_principal_cartao as _get_principal_card,
+                )
+                carteira_cards = _get_carteira_cards(force_reload=True, include_inactive=False)
+                card_label_map = {_fmt_card_lbl(c): c for c in carteira_cards}
+                pri_card = _get_principal_card()
+                init_card_lbl = _fmt_card_lbl(pri_card) if pri_card else (next(iter(card_label_map.keys()), ""))
+
                 parc_wrap = tk.Frame(body, bg=BG_MODAL)
+                parc_row_card = tk.Frame(parc_wrap, bg=BG_MODAL)
                 parc_row_1 = tk.Frame(parc_wrap, bg=BG_MODAL)
                 parc_row_2 = tk.Frame(parc_wrap, bg=BG_MODAL)
                 parc_row_2.columnconfigure(0, weight=1, uniform="r5d")
                 parc_row_2.columnconfigure(1, weight=1, uniform="r5d")
                 rec_row_3 = tk.Frame(parc_wrap, bg=BG_MODAL)
+
+                if card_label_map:
+                    f_card, ref_card, _redraw_card_sel = _make_select_box(
+                        parc_row_card,
+                        "Cartão de crédito (Carteira)",
+                        list(card_label_map.keys()),
+                        init_val=init_card_lbl,
+                        on_change=lambda _v: (_sync_card_due_date(), _refresh_progressive()),
+                    )
+                    f_card.pack(fill="x")
+                else:
+                    ref_card = [""]
+
+                def _sync_card_due_date():
+                    forma_cur = str(ref_meio[0] or "").strip().lower()
+                    if ("créd" in forma_cur or "cred" in forma_cur) and card_label_map:
+                        c_obj = card_label_map.get(ref_card[0]) or pri_card
+                        if c_obj is not None:
+                            calc_d = _calc_card_dt(c_obj, today_dt)
+                            sv_dt1.set(calc_d["data_vencimento_str"])
+                            if hasattr(f_dt1, "_ent_widget") and f_dt1._ent_widget.winfo_exists():
+                                f_dt1._ent_widget.configure(fg="#0F172A")
 
                 f_nparc, _sv_nparc, _ent_nparc, get_nparc, _ = _make_field_box(
                     parc_row_2,
@@ -2884,7 +2918,10 @@ class FinancasGestaoView(tk.Frame):
 
                 def _refresh_progressive(*_):
                     forma_cur = str(ref_meio[0] or "").strip().lower()
-                    supports_inst = ("boleto" in forma_cur or "créd" in forma_cur or "cred" in forma_cur)
+                    is_credit_card = ("créd" in forma_cur or "cred" in forma_cur)
+                    has_cards_row = bool(is_credit_card and card_label_map)
+                    extra_card_h = 62 if has_cards_row else 0
+                    supports_inst = ("boleto" in forma_cur or is_credit_card)
                     target_opts = parc_modes_all if supports_inst else parc_modes_cash
                     if parc_mode_opts != target_opts:
                         parc_mode_opts[:] = target_opts
@@ -2920,6 +2957,11 @@ class FinancasGestaoView(tk.Frame):
 
                     if not parc_wrap.winfo_manager():
                         parc_wrap.pack(fill="x", before=lbl_err, pady=(0, 6))
+                    if has_cards_row:
+                        if not parc_row_card.winfo_manager():
+                            parc_row_card.pack(fill="x", before=parc_row_1, pady=(0, 6))
+                    elif parc_row_card.winfo_manager():
+                        parc_row_card.pack_forget()
                     if not parc_row_1.winfo_manager():
                         parc_row_1.pack(fill="x", pady=(0, 6))
 
@@ -2928,7 +2970,7 @@ class FinancasGestaoView(tk.Frame):
                             rec_row_3.pack_forget()
                         if parc_row_2.winfo_manager():
                             parc_row_2.pack_forget()
-                        cur_dim[:] = [540, 424]
+                        cur_dim[:] = [540, 424 + extra_card_h]
                     elif is_single_deferred:
                         if f_nparc.winfo_manager():
                             f_nparc.grid_forget()
@@ -2939,7 +2981,7 @@ class FinancasGestaoView(tk.Frame):
                         if not parc_row_2.winfo_manager():
                             parc_row_2.pack(fill="x", pady=(2, 4))
                         f_dt1.grid(row=0, column=0, columnspan=2, sticky="ew", padx=0)
-                        cur_dim[:] = [540, 494]
+                        cur_dim[:] = [540, 494 + extra_card_h]
                     else:
                         if not parc_row_2.winfo_manager():
                             parc_row_2.pack(fill="x", pady=(2, 4))
@@ -2950,7 +2992,7 @@ class FinancasGestaoView(tk.Frame):
                             f_nparc.grid(row=0, column=0, sticky="ew", padx=(0, 6))
                             if rec_row_3.winfo_manager():
                                 rec_row_3.pack_forget()
-                            cur_dim[:] = [540, 494]
+                            cur_dim[:] = [540, 494 + extra_card_h]
                         else:
                             if f_nparc.winfo_manager():
                                 f_nparc.grid_forget()
@@ -2958,11 +3000,11 @@ class FinancasGestaoView(tk.Frame):
                             if is_rec_lim:
                                 if not rec_row_3.winfo_manager():
                                     rec_row_3.pack(fill="x", pady=(4, 2))
-                                cur_dim[:] = [540, 560]
+                                cur_dim[:] = [540, 560 + extra_card_h]
                             else:
                                 if rec_row_3.winfo_manager():
                                     rec_row_3.pack_forget()
-                                cur_dim[:] = [540, 494]
+                                cur_dim[:] = [540, 494 + extra_card_h]
                     _sync_geom()
 
                 f_parc, ref_parc, _redraw_parc_sel = _make_select_box(
@@ -2979,7 +3021,7 @@ class FinancasGestaoView(tk.Frame):
                     "Forma de pagamento",
                     ["Pix", "Dinheiro", "Transferência", "Cartão de Débito", "Cartão de Crédito", "Boleto"],
                     init_val="Pix",
-                    on_change=lambda _v: _refresh_progressive(),
+                    on_change=lambda _v: (_sync_card_due_date(), _refresh_progressive()),
                 )
                 f_meio.grid(row=0, column=0, sticky="ew", padx=(0, 6))
 
@@ -3062,6 +3104,7 @@ class FinancasGestaoView(tk.Frame):
                             return
                         dt1_str = dt1_obj.strftime("%d/%m/%Y")
 
+                    sel_c_obj = card_label_map.get(ref_card[0]) if ("créd" in forma_low or "cred" in forma_low) else None
                     res_add = add_financas_despesa(
                         descricao=desc_v,
                         valor=val_num,
@@ -3074,6 +3117,8 @@ class FinancasGestaoView(tk.Frame):
                         data_primeiro_pgto=dt1_str,
                         recorrente=is_rec,
                         recorrente_meses=n_meses_rec,
+                        cartao_id=(sel_c_obj or {}).get("id"),
+                        cartao_nome=(ref_card[0] if sel_c_obj else ""),
                     )
                     _close()
                     self.refresh_data()

@@ -1884,7 +1884,7 @@ class PDVApp(ctk.CTk):
         elif page_id in (
             "admin_produtos", "admin_cupons", "admin_compras",
             "admin_clientes", "admin_resumo_clientes", "admin_extrato_pagamentos",
-            "admin_relatorios", "admin_financas",
+            "admin_relatorios", "admin_financas", "admin_carteira", "admin_contador",
             "admin_usuarios", "admin_pdvs", "admin_historico_login",
         ):
             target_id = "area_admin"
@@ -1893,7 +1893,7 @@ class PDVApp(ctk.CTk):
         if target_id not in self._pages:
             page = self._create_page(target_id, skip_admin_init=(target_id == "area_admin" and page_id in (
                 "admin_produtos", "admin_cupons", "admin_compras", "admin_clientes",
-                "admin_resumo_clientes", "admin_extrato_pagamentos", "admin_relatorios", "admin_financas",
+                "admin_resumo_clientes", "admin_extrato_pagamentos", "admin_relatorios", "admin_financas", "admin_carteira", "admin_contador",
                 "admin_usuarios", "admin_pdvs", "admin_historico_login",
             )))
             page.place(x=0, y=0, relwidth=1.0, relheight=1.0, in_=self.content_area)
@@ -2182,6 +2182,8 @@ class PDVApp(ctk.CTk):
         "admin_compras":            "produtos_admin",
         "admin_relatorios":         "gestao_relatorios",
         "admin_financas":           "gestao_relatorios",
+        "admin_carteira":           "gestao_relatorios",
+        "admin_contador":           "gestao_relatorios",
         "admin_usuarios":           "administracao",
         "admin_pdvs":               "administracao",
         "admin_historico_login":    "administracao",
@@ -2234,7 +2236,7 @@ class PDVApp(ctk.CTk):
         admin_subpages = (
             "admin_produtos", "admin_cupons", "admin_compras",
             "admin_clientes", "admin_resumo_clientes", "admin_extrato_pagamentos",
-            "admin_relatorios", "admin_financas",
+            "admin_relatorios", "admin_financas", "admin_carteira", "admin_contador",
             "admin_usuarios", "admin_pdvs", "admin_historico_login",
         )
         if page_id in ("sangria", "reforco", "historico_gaveta"):
@@ -2426,7 +2428,7 @@ class PDVApp(ctk.CTk):
             return_to = "balcao"
         elif getattr(self, "_current_page_id", None) in ("balcao", "caixa"):
             return_to = "balcao"
-        elif (self._current_page is not None and self._current_page is admin_page) or getattr(self, "_current_page_id", None) in ("area_admin", "admin_produtos", "admin_cupons", "admin_compras", "admin_clientes", "admin_resumo_clientes", "admin_extrato_pagamentos", "admin_relatorios", "admin_financas", "admin_usuarios", "admin_pdvs", "admin_historico_login"):
+        elif (self._current_page is not None and self._current_page is admin_page) or getattr(self, "_current_page_id", None) in ("area_admin", "admin_produtos", "admin_cupons", "admin_compras", "admin_clientes", "admin_resumo_clientes", "admin_extrato_pagamentos", "admin_relatorios", "admin_financas", "admin_carteira", "admin_contador", "admin_usuarios", "admin_pdvs", "admin_historico_login"):
             return_to = "admin_clientes"
 
         page = self._get_page("cliente_cadastro")
